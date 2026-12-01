@@ -681,7 +681,6 @@ export type ProjectsOutput =
   | {
       method: "project_info";
       notice?: string;
-      local_file?: string;
       name: string;
       description: string;
       instructions: string;
@@ -3579,6 +3578,10 @@ export interface BashOutput {
         | "draft"
         | "auto-merge-enabled"
         | "auto-merge-disabled";
+      /**
+       * false when gh answered that it had nothing to do (the PR already was merged, queued, closed, open, ready or draft), so the command did not perform the action; absent otherwise
+       */
+      changed?: boolean;
     };
   };
 }
@@ -4183,7 +4186,7 @@ export interface AskUserQuestionOutput {
        */
       notes?: string;
       /**
-       * How the question went unanswered: 'skipped' (the user skipped it), 'replied_in_chat' (the user sent a chat message instead), or 'dismissed' (the user closed the card). The model does not see this field; put the text it should read in `answers`. Absent when the question was answered, and also when the answering client did not report it (in a session that does not advertise ask_user_question_unanswered_v1, from an older client, or in an older transcript): then only the text in `answers` says how it ended. Treat any other value as absent.
+       * How the question went unanswered: 'skipped' (the user skipped it), 'replied_in_chat' (the user sent a chat message instead), or 'dismissed' (the user closed the card). With 'skipped', or with the text '[No preference]' in `answers`, the model reads that the question got no answer; it does not see the other values, so put the text it should read in `answers`. Absent when the question was answered, and also when the answering client did not report it (in a session that does not advertise ask_user_question_unanswered_v1, from an older client, or in an older transcript): then only the text in `answers` says how it ended. Treat any other value as absent.
        */
       unanswered?: "skipped" | "replied_in_chat" | "dismissed";
     };

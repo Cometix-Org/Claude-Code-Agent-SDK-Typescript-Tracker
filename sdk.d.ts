@@ -382,6 +382,7 @@ export declare type CanUseTool = (
      * grants more than this ask's action, or a plugin started this call.
      */
     suppressAlwaysAllowRule?: boolean;
+
     /**
      * Unique identifier for this specific tool call within the assistant message.
      * Multiple tool calls in the same assistant message will have different toolUseIDs.
@@ -801,8 +802,9 @@ export declare type CwdChangedHookSpecificOutput = {
  * Without `sessionStore`: removes `{sessionId}.jsonl` and the `{sessionId}/`
  * subagent-transcript subdirectory from the local projects dir. Throws if the
  * session is not found. If the subdirectory cannot be removed, throws after
- * the transcript is already deleted. A repeat call then throws "not found",
- * so delete the subdirectory yourself.
+ * the transcript is already deleted. A repeat call tries the subdirectory
+ * again and resolves. It throws "not found" if no record of the first call
+ * was kept; then delete the subdirectory yourself.
  *
  * @param sessionId - UUID of the session
  * @param options - `{ dir?, sessionStore? }`
@@ -2333,8 +2335,7 @@ export declare type Options = {
    * MCP (Model Context Protocol) server configurations.
    * Keys are server names, values are server configurations.
    *
-   * Servers that Claude Code runs or connects to (stdio, SSE, HTTP) reach it on its command
-   * line unless `mcpServersDelivery` is `'initialize'`; see that option's deprecation notice.
+   * See `mcpServersDelivery` for how the servers that Claude Code runs or connects to reach it.
    *
    * @example
    * ```typescript
@@ -2350,29 +2351,22 @@ export declare type Options = {
   /**
    * How the `mcpServers` that Claude Code runs or connects to (stdio, SSE, HTTP) reach it.
    * In-process servers (`createSdkMcpServer`) are not affected.
-   * - `'argv'` (default) - Sent in one `--mcp-config` flag: works with any Claude Code version,
-   *   but puts server `env` and `headers` on the command line, which other users of the
-   *   machine can read.
-   * - `'initialize'` - Sent over stdin in the initialize request, so `env` and `headers` stay
-   *   off the command line. The prompt waits for Claude Code's answer, and an error answer ends
-   *   the session. Requires the Claude Code bundled with this SDK or newer: an older one started
-   *   through `pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess` exits at startup with an
-   *   unknown-option error (before 2.1.261), or has its session ended by this SDK with an error
-   *   naming this option. `initializationResult().mcp_servers_applied` is true when Claude Code
-   *   took the servers at launch, which does not mean each connected.
+   * - `'initialize'` (default) - Sent over stdin, so server `env` and `headers` stay off the
+   *   command line, where other users of the machine could read them. The first prompt waits for
+   *   Claude Code's answer, and the session ends if Claude Code fails to start or is too old to read
+   *   them. Requires Claude Code 2.1.326 or newer; the bundled one qualifies. An older one started
+   *   through `pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess` fails at startup.
+   *   `initializationResult().mcp_servers_applied` is true when Claude Code took the servers at
+   *   launch, which does not mean each connected; on false the session may run without them, and a
+   *   process warning is emitted. Claude Code does not pass them on to Claude Code processes it
+   *   starts, such as a background session.
+   * - `'argv'` - Sent in one `--mcp-config` flag: works with any Claude Code version, but puts
+   *   server `env` and `headers` on the command line.
    *
    * A launch given `--sdk-url` (through `extraArgs` or `executableArgs`) always uses
    * `--mcp-config`, because that session cannot read the request at launch.
    *
-   * Deprecation notice: sending these servers on the command line is deprecated, and a future
-   * release changes the default to `'initialize'`. An app that starts its own Claude Code through
-   * `pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess` should update it to at least the
-   * bundled version and set `'initialize'`, or set `'argv'` to stay on the command line; while it
-   * leaves this option unset, this SDK emits a `DeprecationWarning` once per process (code
-   * `CLAUDE_SDK_MCP_SERVERS_ARGV_DEPRECATED`). Apps that use the bundled Claude Code need not
-   * update it, get no warning, and can set `'initialize'` now.
-   *
-   * @default 'argv'
+   * @default 'initialize'
    */
   mcpServersDelivery?: "argv" | "initialize";
   /**
@@ -4424,6 +4418,7 @@ export declare type SDKAssistantMessage = {
   uuid: UUID;
 
   session_id: string;
+
   request_id?: string;
 
   /**
@@ -5444,7 +5439,7 @@ declare type SDKControlInitializeRequest = {
     }
   >;
   /**
-   * The host's statement that it composed this request's sdkMcpServerManifests for this very send, from its servers' current state. Needed only by a host that reaches the CLI over a remote session transport, where an unmarked sdkMcpServerManifests is not used (a recorded registration could be handed to a later worker). The CLI also refuses a marked manifest whose session-stream frame is more than five minutes old, so capture the manifests when writing the request, not earlier. It declines them too when manifests are switched off in that CLI. Over a remote session it also declines them in three more cases: in any session other than an interactive Cowork chat started from claude.ai; until Anthropic has served that CLI its manifests switch on (so not before its feature flags load); and where the session service has not recently told the CLI that only the account owning the session can send events to it. sdk_mcp_manifests_parked in the response says what became of each entry. A value this CLI does not know counts as no marker. A host on the CLI's own stream-json stdio transport may omit this field; a host writing to the stdin of a remote-session worker cannot use manifests at all.
+   * The host's statement that it composed this request's sdkMcpServerManifests for this very send, from its servers' current state. Needed only by a host that reaches the CLI over a remote session transport, where an unmarked sdkMcpServerManifests is not used (a recorded registration could be handed to a later worker). The CLI also refuses a marked manifest whose session-stream frame is more than five minutes old, so capture the manifests when writing the request, not earlier. It declines them too when manifests are switched off in that CLI. Over a remote session it also declines them in three more cases: in any session other than an interactive Cowork chat started from claude.ai or an interactive Cowork task started from Claude in Chrome's side panel; until Anthropic has served that CLI its manifests switch on (so not before its feature flags load); and where the session service has not recently told the CLI that only the account owning the session can send events to it. sdk_mcp_manifests_parked in the response says what became of each entry. A value this CLI does not know counts as no marker. A host on the CLI's own stream-json stdio transport may omit this field; a host writing to the stdin of a remote-session worker cannot use manifests at all.
    */
   sdkMcpServerManifestsOrigin?: "host_per_send";
   jsonSchema?: Record<string, unknown>;
@@ -5537,7 +5532,7 @@ export declare type SDKControlInitializeResponse = {
   mcp_servers_applied?: boolean;
 
   /**
-   * What became of each entry of this initialize's sdkMcpServerManifests, keyed by sdk server name, for the entries whose name is in sdkMcpServers. 'parked': kept for the connect that follows this reply, which answers the server's MCP initialize and first tools/list from it (a later failure to replay shows up as live mcp_message frames, as when no entry was sent). 'already_connected': this CLI already had a live client for the server. 'protocol_version_mismatch': initializeResult.protocolVersion is not the version this CLI's client requests. 'malformed': the entry is not of the documented shape, reported whether or not manifests were honoured (every name in sdkMcpServers gets this when the field itself is not an object); or an honoured entry is past the limits this CLI sets on a live answer. 'not_honoured': the CLI did not use the entry: manifests are switched off in this CLI, this remote session is not an interactive Cowork chat started from claude.ai, the session service has not recently told this remote-session worker that only the account owning the session can send events to it, or the request reached such a worker other than over its session stream (nothing for the host to change in any of these cases); or this CLI had read as many tool lists as it allows in a minute (send it again later); or it came over the session stream without sdkMcpServerManifestsOrigin or on a frame too old to trust (the host's to fix). Absent when the request carried no sdkMcpServerManifests or named no sdkMcpServers, and on CLIs that predate the field.
+   * What became of each entry of this initialize's sdkMcpServerManifests, keyed by sdk server name, for the entries whose name is in sdkMcpServers. 'parked': kept for the connect that follows this reply, which answers the server's MCP initialize and first tools/list from it (a later failure to replay shows up as live mcp_message frames, as when no entry was sent). 'already_connected': this CLI already had a live client for the server. 'protocol_version_mismatch': initializeResult.protocolVersion is not the version this CLI's client requests. 'malformed': the entry is not of the documented shape, reported whether or not manifests were honoured (every name in sdkMcpServers gets this when the field itself is not an object); or an honoured entry is past the limits this CLI sets on a live answer. 'not_honoured': the CLI did not use the entry: manifests are switched off in this CLI, this remote session is not one that takes them (see sdkMcpServerManifestsOrigin), the session service has not recently told this remote-session worker that only the account owning the session can send events to it, or the request reached such a worker other than over its session stream (nothing for the host to change in any of these cases); or this CLI had read as many tool lists as it allows in a minute (send it again later); or it came over the session stream without sdkMcpServerManifestsOrigin or on a frame too old to trust (the host's to fix). Absent when the request carried no sdkMcpServerManifests or named no sdkMcpServers, and on CLIs that predate the field.
    */
   sdk_mcp_manifests_parked?: Record<
     string,
@@ -5638,7 +5633,7 @@ declare type SDKControlMcpCallRequest = {
    */
   result_not_for_model?: boolean;
   /**
-   * The call is someone else's (a page a host renders), so it is decided as the model's own call to this tool is, except that a slash command's allowed-tools and connector card answers never allow it, even during a turn: permission rules under every spelling, the permission mode, requiresUserInteraction, managed settings, and PreToolUse and PostToolUse hooks, which see the arguments and the result. An agent hook gets no tools. A PreToolUse hook that times out refuses the call, and so do most failures of one. An ask reaches the host as a can_use_tool control request; where no host can answer, and in dontAsk or plan mode, it is refused. A refused call never reaches the server: on a plain call the error subtype, on a staged call staging error_code=tool_error, each with text starting 'The tool did not run: '. The other refusals of mcp_call come first and keep their own words. A PostToolUse hook's rewrite replaces content and drops structuredContent and _meta. The result stays out of the model's context. Only a CLI that says mcp_call_check_permissions_v1 honours this member: an older one ignores it and runs the tool with no check. Honoured only on the pipes of the host that spawned the process; elsewhere the call is refused. A value that is not a boolean is refused.
+   * The call is someone else's (a page a host renders), so it is decided as the model's own call to this tool is, except that a slash command's allowed-tools and connector card answers never allow it, even during a turn: permission rules under every spelling, the permission mode, requiresUserInteraction, managed settings, and PreToolUse and PostToolUse hooks, which see the arguments and the result. An agent hook gets no tools. A PreToolUse hook that times out refuses the call, and so do most failures of one; a PostToolUse hook that blocks or times out holds the result back, and so do most failures of one, with text starting 'The tool ran, and its result was held back: '. An ask reaches the host as a can_use_tool control request; where no host can answer, and in dontAsk or plan mode, it is refused. A refused call never reaches the server: on a plain call the error subtype, on a staged call staging error_code=tool_error, each with text starting 'The tool did not run: '. The other refusals of mcp_call come first and keep their own words. A PostToolUse hook's rewrite replaces content and drops structuredContent and _meta. The result stays out of the model's context. Only a CLI that says mcp_call_check_permissions_v1 honours this member: an older one ignores it and runs the tool with no check. Honoured only on the pipes of the host that spawned the process; elsewhere the call is refused. A value that is not a boolean is refused.
    */
   check_permissions?: boolean;
   /**
@@ -5744,6 +5739,13 @@ declare type SDKControlMcpStatusRequest = {
 };
 
 /**
+ * Response containing the current status of all MCP server connections.
+ */
+declare type SDKControlMcpStatusResponse = {
+  mcpServers: coreTypes.McpServerStatus[];
+};
+
+/**
  * Enables or disables an MCP server.
  */
 declare type SDKControlMcpToggleRequest = {
@@ -5786,6 +5788,7 @@ declare type SDKControlPermissionRequest = {
    * Set when a safetyCheck is present anywhere in the decision reason (including nested inside subcommandResults for compound bash). false = at least one safety check requires manual approval (e.g. Windows path bypass, dangerous rm); true = all safety checks MAY be classifier-approved (e.g. sensitive-file paths). Absent when no safetyCheck is involved.
    */
   classifier_approvable?: boolean;
+
   /**
    * True when the dialog must not offer the persistent "don't ask again" row for this ask: accepting it would write a whole-tool allow rule broader than the ask's own verb (PermissionAskDecision.suppressAlwaysAllowRule), or the ask comes from a run a plugin started, where Claude Code saves no rule from the answer, not even for the session. Hosts rendering approve options should omit any persistent-rule affordance when set.
    */
@@ -6179,6 +6182,7 @@ export declare type SDKConversationResetMessage = {
   new_conversation_id: UUID;
   uuid: UUID;
   session_id: string;
+
   /**
    * What discarded the conversation: 'clear' is the /clear command (or its /reset and /new aliases), 'plan_mode_exit' is leaving plan mode with the clear-context option, 'fresh_session' is a flow that starts a fresh session to implement an approved plan, 'onboarding' is an onboarding flow re-run inside an existing session. Informational: a consumer should reset on every conversation_reset frame whatever this says, and treat an absent (older emitter) or unrecognized value as an unspecified reset.
    */
@@ -6599,6 +6603,7 @@ export declare type SDKNotificationMessage = {
   priority: "low" | "medium" | "high" | "immediate";
   color?: string;
   timeout_ms?: number;
+
   uuid: UUID;
   session_id: string;
 };
@@ -7390,6 +7395,7 @@ export declare type SDKToolProgressMessage = {
   task_id?: string;
   uuid: UUID;
   session_id: string;
+
   heartbeat?: boolean;
   subagent_type?: string;
   subagent_retry?: {
@@ -7400,6 +7406,7 @@ export declare type SDKToolProgressMessage = {
     error_status: number | null;
     error_category: string;
   };
+  description?: string;
 };
 
 export declare type SDKToolUseSummaryMessage = {
@@ -7496,7 +7503,7 @@ export declare type SDKUserMessage = {
   parent_tool_use_id: string | null;
   isSynthetic?: boolean;
   /**
-   * Structured tool output — the tool's full Output object, not the string content sent to the model. The shape is per-tool, keyed by the matching tool_use block's name (see the *Output types in toolTypes); MCP and dynamic tools carry their own shapes, so the field stays unknown-typed. For the Agent/Task tool the completed shape is the subagent's final report without the model-directed agentId/usage trailer, plus run totals — render from it instead of parsing the tool_result text. A call that stepped aside for a message the user sent (today a WebFetch or WebSearch call) carries `{ detachedToolCall: true }` in place of its Output: the call is still running, and its result reaches the model in a later turn.
+   * Structured tool output — the tool's full Output object, not the string content sent to the model. The shape is per-tool, keyed by the matching tool_use block's name (see the *Output types in toolTypes); MCP and dynamic tools carry their own shapes, so the field stays unknown-typed. For the Agent/Task tool the completed shape is the subagent's final report without the model-directed agentId/usage trailer, plus run totals — render from it instead of parsing the tool_result text. A call that stepped aside for a message the user sent (today a WebFetch or WebSearch call) carries `{ detachedToolCall: true }` in place of its Output: the call is still running, and its result reaches the model in a later turn. Where a plugin rewrote the tool_result before it was stored, this holds only the Output's ids, paths, names, kinds, counts and flags, or text rebuilt from the rewritten tool_result: read any other member as optional.
    */
   tool_use_result?: unknown;
   priority?: "now" | "next" | "later";
@@ -7551,7 +7558,7 @@ export declare type SDKUserMessageReplay = {
   parent_tool_use_id: string | null;
   isSynthetic?: boolean;
   /**
-   * Structured tool output — the tool's full Output object, not the string content sent to the model. The shape is per-tool, keyed by the matching tool_use block's name (see the *Output types in toolTypes); MCP and dynamic tools carry their own shapes, so the field stays unknown-typed. For the Agent/Task tool the completed shape is the subagent's final report without the model-directed agentId/usage trailer, plus run totals — render from it instead of parsing the tool_result text. A call that stepped aside for a message the user sent (today a WebFetch or WebSearch call) carries `{ detachedToolCall: true }` in place of its Output: the call is still running, and its result reaches the model in a later turn.
+   * Structured tool output — the tool's full Output object, not the string content sent to the model. The shape is per-tool, keyed by the matching tool_use block's name (see the *Output types in toolTypes); MCP and dynamic tools carry their own shapes, so the field stays unknown-typed. For the Agent/Task tool the completed shape is the subagent's final report without the model-directed agentId/usage trailer, plus run totals — render from it instead of parsing the tool_result text. A call that stepped aside for a message the user sent (today a WebFetch or WebSearch call) carries `{ detachedToolCall: true }` in place of its Output: the call is still running, and its result reaches the model in a later turn. Where a plugin rewrote the tool_result before it was stored, this holds only the Output's ids, paths, names, kinds, counts and flags, or text rebuilt from the rewritten tool_result: read any other member as optional.
    */
   tool_use_result?: unknown;
   priority?: "now" | "next" | "later";
