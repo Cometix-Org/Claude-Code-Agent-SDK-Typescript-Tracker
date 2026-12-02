@@ -967,7 +967,7 @@ export interface GrepInput {
    */
   "-o"?: boolean;
   /**
-   * File type to search (rg --type). Common types: js, py, rust, go, java, etc. More efficient than include for standard file types.
+   * File type to search (rg --type). Common types: js, py, rust, go, java, etc. More efficient than glob for standard file types.
    */
   type?: string;
   /**
@@ -3782,6 +3782,10 @@ export interface NotebookEditOutput {
    * The previous cell source (replace/delete only). Enables cell-relative diff rendering without re-reading the notebook.
    */
   old_source?: string;
+  /**
+   * The type that the cell had (replace/delete only). A type that nbformat does not define counts as raw.
+   */
+  old_cell_type?: "code" | "markdown" | "raw";
   /**
    * The ID of the cell that was edited
    */
