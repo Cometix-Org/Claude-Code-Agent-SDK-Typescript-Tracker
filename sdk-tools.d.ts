@@ -327,7 +327,7 @@ export type FileReadOutput =
          */
         count: number;
         /**
-         * Directory containing extracted page images
+         * Temporary directory containing extracted page images. Do not rely on it after the call and the PostToolUse hooks that it waits for
          */
         outputDir: string;
       };

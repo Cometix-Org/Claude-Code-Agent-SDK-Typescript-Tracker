@@ -591,6 +591,7 @@ declare namespace coreTypes {
     HookJSONOutput,
     HookPermissionDecision,
     InstructionsLoadedHookInput,
+    InterruptHookInput,
     JsonSchemaOutputFormat,
     McpClaudeAIProxyServerConfig,
     McpHttpServerConfig,
@@ -1166,6 +1167,7 @@ export declare const HOOK_EVENTS: readonly [
   "SessionEnd",
   "Stop",
   "StopFailure",
+  "Interrupt",
   "SubagentStart",
   "SubagentStop",
   "PreCompact",
@@ -1235,6 +1237,7 @@ export declare type HookEvent =
   | "SessionEnd"
   | "Stop"
   | "StopFailure"
+  | "Interrupt"
   | "SubagentStart"
   | "SubagentStop"
   | "PreCompact"
@@ -1272,6 +1275,7 @@ export declare type HookInput =
   | SessionEndHookInput
   | StopHookInput
   | StopFailureHookInput
+  | InterruptHookInput
   | SubagentStartHookInput
   | SubagentStopHookInput
   | PreCompactHookInput
@@ -1397,6 +1401,25 @@ export declare type InstructionsLoadedHookInput = BaseHookInput & {
   globs?: string[];
   trigger_file_path?: string;
   parent_file_path?: string;
+};
+
+/**
+ * Hook input for the Interrupt event. Fires once when an interrupt ends the main conversation's turn, except where the work goes on by itself or Claude Code is exiting. Its output is ignored.
+ */
+export declare type InterruptHookInput = BaseHookInput & {
+  hook_event_name: "Interrupt";
+  /**
+   * Who stopped the turn. "session": another session's Claude. "system": a PermissionRequest hook, a plugin, a permission check, or an app or service that says it acted by itself. "user": a person, and any client request or denial that does not say who sent it, such as an SDK program's interrupt().
+   */
+  source: "user" | "session" | "system";
+  /**
+   * What ended the turn: a Stop (Esc, Ctrl+C, an interrupt request), a denied permission, a return to an earlier message or to edit the prompt, or anything else.
+   */
+  reason: "stop" | "permission_denied" | "rewind" | "other";
+  /**
+   * How the stop arrived, where that is known: at this terminal, or as a request from an app, a phone, an SDK program or a service.
+   */
+  via?: "terminal" | "client";
 };
 
 export declare type JsonSchemaOutputFormat = {
@@ -4805,6 +4828,7 @@ export declare type SDKControlGetContextUsageResponse = {
     tokens: number;
     isLoaded?: boolean;
   }[];
+
   /**
    * The 'mcp_instructions' row by server. Only the row's total is counted: each server's share of it is estimated from the length of its text. Present only where the CLI answers on its own stdio and no server stores or forwards the reply.
    */
@@ -5133,6 +5157,10 @@ export declare type SDKControlGetUsageResponse = {
        */
       utilization: number | null;
       /**
+       * The same percentage to one decimal, for display. Absent or null when not known. To tell whether the limit is reached, use utilization: a blocked account can read just under 100 here.
+       */
+      utilization_precise?: number | null;
+      /**
        * ISO 8601 timestamp when the window resets.
        */
       resets_at: string | null;
@@ -5142,6 +5170,10 @@ export declare type SDKControlGetUsageResponse = {
        * Percentage of the window used, 0-100.
        */
       utilization: number | null;
+      /**
+       * The same percentage to one decimal, for display. Absent or null when not known. To tell whether the limit is reached, use utilization: a blocked account can read just under 100 here.
+       */
+      utilization_precise?: number | null;
       /**
        * ISO 8601 timestamp when the window resets.
        */
@@ -5153,6 +5185,10 @@ export declare type SDKControlGetUsageResponse = {
        */
       utilization: number | null;
       /**
+       * The same percentage to one decimal, for display. Absent or null when not known. To tell whether the limit is reached, use utilization: a blocked account can read just under 100 here.
+       */
+      utilization_precise?: number | null;
+      /**
        * ISO 8601 timestamp when the window resets.
        */
       resets_at: string | null;
@@ -5163,6 +5199,10 @@ export declare type SDKControlGetUsageResponse = {
        */
       utilization: number | null;
       /**
+       * The same percentage to one decimal, for display. Absent or null when not known. To tell whether the limit is reached, use utilization: a blocked account can read just under 100 here.
+       */
+      utilization_precise?: number | null;
+      /**
        * ISO 8601 timestamp when the window resets.
        */
       resets_at: string | null;
@@ -5172,6 +5212,10 @@ export declare type SDKControlGetUsageResponse = {
        * Percentage of the window used, 0-100.
        */
       utilization: number | null;
+      /**
+       * The same percentage to one decimal, for display. Absent or null when not known. To tell whether the limit is reached, use utilization: a blocked account can read just under 100 here.
+       */
+      utilization_precise?: number | null;
       /**
        * ISO 8601 timestamp when the window resets.
        */
@@ -5186,6 +5230,7 @@ export declare type SDKControlGetUsageResponse = {
        */
       display_name: string;
       utilization: number | null;
+      utilization_precise?: number | null;
       resets_at: string | null;
     }[];
     extra_usage?: {
@@ -7174,6 +7219,9 @@ export declare type SDKSystemMessage = {
      */
     source?: string;
   }[];
+  /**
+   * The model this turn runs. In a cloud or Remote Control worker, a turn that is only a local command (such as /model) or an appended message names the model the next turn runs.
+   */
   model: string;
   /**
    * Permission mode for controlling how tool executions are handled. 'default' - Standard behavior, prompts for dangerous operations. 'acceptEdits' - Auto-accept file edit operations. 'bypassPermissions' - Bypass all permission checks (requires allowDangerouslySkipPermissions). 'plan' - Planning mode, no actual tool execution. 'dontAsk' - Don't prompt for permissions, deny if not pre-approved. 'auto' - Use a model classifier to approve/deny permission prompts.
@@ -7186,6 +7234,7 @@ export declare type SDKSystemMessage = {
   terminal_slash_commands?: string[];
   output_style: string;
   skills: string[];
+
   plugins: {
     name: string;
     path: string;
@@ -7514,6 +7563,7 @@ export declare type SDKUserMessage = {
    * Structured tool output — the tool's full Output object, not the string content sent to the model. The shape is per-tool, keyed by the matching tool_use block's name (see the *Output types in toolTypes); MCP and dynamic tools carry their own shapes, so the field stays unknown-typed. For the Agent/Task tool the completed shape is the subagent's final report without the model-directed agentId/usage trailer, plus run totals — render from it instead of parsing the tool_result text. A call that stepped aside for a message the user sent (today a WebFetch or WebSearch call) carries `{ detachedToolCall: true }` in place of its Output: the call is still running, and its result reaches the model in a later turn. Where a plugin rewrote the tool_result before it was stored, this holds only the Output's ids, paths, names, kinds, counts and flags, or text rebuilt from the rewritten tool_result: read any other member as optional.
    */
   tool_use_result?: unknown;
+
   priority?: "now" | "next" | "later";
 
   origin?: SDKMessageOrigin;
@@ -7569,6 +7619,7 @@ export declare type SDKUserMessageReplay = {
    * Structured tool output — the tool's full Output object, not the string content sent to the model. The shape is per-tool, keyed by the matching tool_use block's name (see the *Output types in toolTypes); MCP and dynamic tools carry their own shapes, so the field stays unknown-typed. For the Agent/Task tool the completed shape is the subagent's final report without the model-directed agentId/usage trailer, plus run totals — render from it instead of parsing the tool_result text. A call that stepped aside for a message the user sent (today a WebFetch or WebSearch call) carries `{ detachedToolCall: true }` in place of its Output: the call is still running, and its result reaches the model in a later turn. Where a plugin rewrote the tool_result before it was stored, this holds only the Output's ids, paths, names, kinds, counts and flags, or text rebuilt from the rewritten tool_result: read any other member as optional.
    */
   tool_use_result?: unknown;
+
   priority?: "now" | "next" | "later";
 
   origin?: SDKMessageOrigin;
@@ -8553,6 +8604,7 @@ export declare interface Settings {
    * When true (and set in managed settings), allowedMcpServers is only read from managed settings. deniedMcpServers still merges from all sources, so users can deny servers for themselves, in user settings for a server the organization provides. Users can still add their own MCP servers, but only the admin-defined allowlist applies.
    */
   allowManagedMcpServersOnly?: boolean;
+
   /**
    * Claude desktop app only. Where your allow list and deny list apply to MCP servers added in the Claude desktop app. "code" (default): Your allow list also governs MCP servers added in the Claude desktop app, in local Code tab sessions and the Artifact pane. "all": Same as "code". Your allow list and deny list also govern MCP servers in the app's config file (Settings > Developer > Edit config), in every tab (including Chat and Cowork) and when the app sends them to an SSH host. "off": Your allow list doesn't govern MCP servers added in the Claude desktop app. Read only from managed settings. Any other value counts as `all`. Where sources are merged or mixed, `off` counts as `all`. Leave the key out, or set it only in the managed source that holds your list. `deniedMcpServers` applies in local Code tab sessions and the Artifact pane with every value. MCP servers that the app sends to SSH hosts are governed by these lists, and by `strictPluginOnlyCustomization` for MCP, only with `all`, and not by older versions of the app. The Claude Code CLI reads nothing from this key, but written alone in a higher managed source it makes that source lead, and Claude Code skips the managed sources beneath it. Write it only beside the list it scopes.
    */
@@ -10709,7 +10761,7 @@ export declare interface Settings {
   precomputeCompactionEnabled?: boolean;
 
   /**
-   * Set to false to stop Claude Code from compacting a long conversation while the session is idle. Defaults to true.
+   * Set to false to stop Claude Code from compacting a long conversation while the session is idle, or before your first message when you resume one whose prompt cache has expired. Defaults to true.
    */
   idleCompaction?: boolean;
   /**
