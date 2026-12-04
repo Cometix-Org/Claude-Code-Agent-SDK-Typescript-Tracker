@@ -452,6 +452,7 @@ export type ArtifactOutput =
         url: string;
         favicon?: string;
         updatedAt?: string;
+        lastViewedAt?: string;
         rel?: "mine" | "shared";
         external?: true;
         role?: "editor" | "commenter" | "reader" | "viewer";
