@@ -441,6 +441,7 @@ export type ArtifactOutput =
       iconDropped?: true;
       audience?: string;
       folder_audience?: "others" | "unknown";
+      outsiders_invited?: true;
       seq?: number;
       unchanged?: true;
       liveSubscription?: string;

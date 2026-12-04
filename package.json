@@ -1,6 +1,6 @@
 {
   "name": "@anthropic-ai/claude-agent-sdk",
-  "version": "0.3.336",
+  "version": "0.3.337",
   "main": "sdk.mjs",
   "types": "sdk.d.ts",
   "exports": {
@@ -61,14 +61,14 @@
     "zod": "^4.0.0"
   },
   "optionalDependencies": {
-    "@anthropic-ai/claude-agent-sdk-linux-x64": "0.3.336",
-    "@anthropic-ai/claude-agent-sdk-linux-arm64": "0.3.336",
-    "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "0.3.336",
-    "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "0.3.336",
-    "@anthropic-ai/claude-agent-sdk-darwin-x64": "0.3.336",
-    "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.336",
-    "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.336",
-    "@anthropic-ai/claude-agent-sdk-win32-arm64": "0.3.336"
+    "@anthropic-ai/claude-agent-sdk-linux-x64": "0.3.337",
+    "@anthropic-ai/claude-agent-sdk-linux-arm64": "0.3.337",
+    "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "0.3.337",
+    "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "0.3.337",
+    "@anthropic-ai/claude-agent-sdk-darwin-x64": "0.3.337",
+    "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.337",
+    "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.337",
+    "@anthropic-ai/claude-agent-sdk-win32-arm64": "0.3.337"
   },
   "files": [
     "sdk.mjs",
@@ -85,20 +85,20 @@
     "extractFromBunfs.d.ts",
     "manifest.json",
     "manifest.zst.json",
-    "core-0rmgp2y5.mjs",
-    "core-2b45jz1a.mjs",
-    "core-56p05cr0.mjs",
-    "core-5wp10m0r.mjs",
-    "core-8wc55mgb.mjs",
-    "core-apyq5w0m.mjs",
-    "core-c0q0p8v6.mjs",
-    "core-f6mws1sm.mjs",
-    "core-g8zczcg3.mjs",
-    "core-mzkyadnf.mjs",
-    "core-nnfxxv2v.mjs",
-    "core-r7bfpa00.mjs",
-    "core-y8xqabgc.mjs",
-    "core-zxm4a97h.mjs"
+    "core-0fcwtv0n.mjs",
+    "core-1pjpzerd.mjs",
+    "core-8g1c3w49.mjs",
+    "core-bgab80b3.mjs",
+    "core-ef7phrbq.mjs",
+    "core-g6qybs4m.mjs",
+    "core-j9z5t01p.mjs",
+    "core-qc9syxh5.mjs",
+    "core-qr504ms2.mjs",
+    "core-qx5wekee.mjs",
+    "core-r900p0m2.mjs",
+    "core-tdrtx1p3.mjs",
+    "core-wvj2j3b6.mjs",
+    "core-x0zvf4fg.mjs"
   ],
-  "claudeCodeVersion": "2.1.336"
+  "claudeCodeVersion": "2.1.337"
 }

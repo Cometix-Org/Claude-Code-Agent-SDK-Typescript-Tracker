@@ -1485,7 +1485,8 @@ export declare type ListSessionsOptions = {
   includeWorktrees?: boolean;
   /**
    * Include programmatic/headless sessions (SDK entrypoints `sdk-cli`,
-   * `sdk-ts`, `sdk-py`) and daemon/daemon-worker sessions. Defaults to
+   * `sdk-ts`, `sdk-py`), daemon/daemon-worker sessions and terminal sessions
+   * that another session's tool started. Defaults to
    * `true` for backward compatibility — SDK consumers enumerating their
    * own sessions see them. IDE session pickers pass `false` for parity
    * with terminal `/resume`.
@@ -1622,6 +1623,10 @@ export declare type McpServerProvenance = {
    * sdk | plugin | user | project | local | dynamic | managed | enterprise | claudeai | agent — an open set; treat unknown values as an unrecognized configured source, never as sdk.
    */
   source: string;
+  /**
+   * Only on tool hook inputs. Claude Desktop or the VS Code extension started this session and says that this server is its own. Some of these servers run commands or control the computer, so check `name` and `tool_name` too before you allow a call. Absence means unknown: cloud sessions, most nested ones, older versions and some of the app's own servers leave it out.
+   */
+  built_in?: true;
 };
 
 /**
@@ -4424,6 +4429,7 @@ export declare type SDKAPIRetryMessage = {
     waited_ms: number;
     retry_wait_ms: number;
   };
+
   uuid: UUID;
   session_id: string;
 };
@@ -4517,12 +4523,13 @@ export declare type SDKAuthStatusMessage = {
   isAuthenticating: boolean;
   output: string[];
   error?: string;
+
   uuid: UUID;
   session_id: string;
 };
 
 /**
- * The full set of live background tasks, emitted whenever membership changes (start, completion, kill, a foreground agent being backgrounded) or an entry's `ambient` flag or `parent_task_id` changes. A level signal, unlike the task_started/task_notification edge bookends: consumers that only need 'is background work running' should replace their set with each payload rather than pairing edges, so a missed bookend cannot wedge a stale running indicator. Ordering relative to the bookends for the same transition is unspecified (in practice a task that starts in the background joins the level before its task_started, and a finishing task leaves it after its task_updated and task_notification), so do not correlate it with the edge stream. The level is per-process: nothing is emitted at startup, so consumers must reset to the empty set whenever the session's CLI process (re)starts and let the next membership change repopulate it. A host that re-initializes an already-running process (a repeated `initialize` control request, e.g. after reconnecting) is sent a snapshot of the current set right behind the success response to that request, even when it is empty, so it need not wait for a change; CLIs that predate this send nothing there.
+ * The full set of live background tasks, emitted whenever membership changes (start, completion, kill, a foreground agent being backgrounded) or an entry's `ambient` flag or `parent_task_id` changes. A level signal, unlike the task_started/task_notification edge bookends: consumers that only need 'is background work running' should replace their set with each payload rather than pairing edges, so a missed bookend cannot wedge a stale running indicator. A task that ends or pauses leaves the level only after its own task_updated and, at an end, task_notification; a task can also leave with neither, as when its process ends, and order against task_started is unspecified. The level is per-process: nothing is emitted at startup, so consumers must reset to the empty set whenever the session's CLI process (re)starts and let the next membership change repopulate it. A host that re-initializes an already-running process (a repeated `initialize` control request, e.g. after reconnecting) is sent a snapshot of the current set right behind the success response to that request, even when it is empty, so it need not wait for a change; CLIs that predate this send nothing there.
  */
 export declare type SDKBackgroundTasksChangedMessage = {
   type: "system";
@@ -4542,6 +4549,7 @@ export declare type SDKBackgroundTasksChangedMessage = {
      */
     subagent_type?: string;
     description: string;
+
     /**
      * task_id of the subagent (local_agent) task whose agent launched this subagent, shell, monitor or workflow task. Absent when the launcher is the main thread, has no task_id of its own (a teammate, an agent inside a workflow), or is no longer tracked. A resumed subagent keeps its original parent. The parent may be a foreground or already-ended task, so treat an unknown id as no parent.
      */
@@ -6685,6 +6693,10 @@ export declare type SDKPermissionDenial = {
   tool_name: string;
   tool_use_id: string;
   tool_input: Record<string, unknown>;
+  /**
+   * Set when auto mode refused the call without a safety check. It was not judged unsafe. 'no_check_in_session': the safety check does not run for this session. 'no_verdict': the check gave no verdict on this call, as in an outage. Absent once a retry has run or been judged. New values are additive.
+   */
+  auto_mode_unchecked?: "no_check_in_session" | "no_verdict";
 };
 
 /**
@@ -6964,7 +6976,7 @@ export declare type SDKResultError = {
 };
 
 /**
- * The outcome of a turn. The CLI emits exactly one result message per turn, after that turn's assistant, user and stream_event messages; treat it as the turn-complete signal (informational system messages such as task notifications, session state changes or prompt suggestions may still follow it). subtype "success" carries the final assistant text in result — or, with is_error true, the error text when the turn ended on an API error; the error subtypes say why the turn stopped early. In single-prompt (non-streaming-input) mode the process exits after the turn.
+ * The outcome of a turn. The CLI emits exactly one result message per turn, after that turn's assistant, user and stream_event messages; treat it as the turn-complete signal (informational system messages such as task notifications, session state changes or prompt suggestions may still follow it). subtype "success" carries the final assistant text in result — or, with is_error true, the error text when the turn ended on an API error, or the final assistant text when permission_denials lists actions with auto_mode_unchecked; the error subtypes say why the turn stopped early. In single-prompt (non-streaming-input) mode the process exits after the turn.
  */
 export declare type SDKResultMessage = SDKResultSuccess | SDKResultError;
 
@@ -7004,6 +7016,7 @@ export declare type SDKResultSuccess = {
   time_origin_ms?: number;
 
   is_error: boolean;
+
   api_error_status?: number | null;
 
   num_turns: number;
@@ -7297,9 +7310,13 @@ export declare type SDKTaskNotificationMessage = {
   tool_use_id?: string;
   status: "completed" | "failed" | "stopped";
   /**
-   * Machine-readable cause, set only when the task did not end through an ordinary completion, failure, or stop. 'worker_restart': the worker process restarted and the resumed process found the task orphaned (always with status 'stopped').
+   * Machine-readable cause, set only when a resumed process closed the task. 'worker_restart': the worker process restarted and the resumed process found the task orphaned (always with status 'stopped'). 'unfinished_at_resume': a resumed process found, in the transcript, a task with no record of its end, and closed it (status 'stopped' or 'failed'). The task may have stopped earlier with no record. Claude Code starts no turn for this row.
    */
-  reason?: "worker_restart";
+  reason?: "worker_restart" | "unfinished_at_resume";
+  /**
+   * The task's type, as on task_started. Only with reason 'unfinished_at_resume', where this process sent no task_started: 'local_agent' or 'local_workflow'. Absent for a shell command or a Monitor: one scan closes both, and a Monitor's launch result does not say which of its three types it has.
+   */
+  task_type?: string;
   output_file: string;
   summary: string;
 
