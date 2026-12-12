@@ -232,6 +232,11 @@ export type FileReadOutput =
          * True when a whole-file read was auto-paginated because it exceeded the token cap (the content is a partial first page). A programmatic signal for internal consumers; survives output reconstruction (unlike the render-time banner).
          */
         truncatedByTokenCap?: boolean;
+        /**
+         * Set when Edit and Write would refuse the file: it starts with the UTF-16 big-endian byte-order mark (utf16be) or the UTF-32 little-endian one (utf32le), is not valid UTF-8 (not_utf8), has NUL bytes in its first 8 KB (nul), or starts with the UTF-16LE byte-order mark with an odd number of bytes (utf16le_odd_length). Never set for files of 10 MB or more, which Read does not check.
+         */
+        notText?:
+          "utf16be" | "utf32le" | "not_utf8" | "nul" | "utf16le_odd_length";
       };
       /**
        * Set when this Read completed a saved Artifact source file: the Artifact and the version of it that now counts as viewed.
@@ -290,6 +295,13 @@ export type FileReadOutput =
          * Array of notebook cells
          */
         cells: unknown[];
+        /**
+         * Set where cells holds only some of the notebook. firstCell counts from 1.
+         */
+        part?: {
+          firstCell: number;
+          totalCells: number;
+        };
       };
     }
   | {
@@ -842,7 +854,7 @@ export interface BashInput {
    */
   description?: string;
   /**
-   * Set to true to run this command in the background. With it, `timeout` limits how long the command may run in the background before it is stopped (default 1800000 ms, max 7200000 ms). A longer `timeout` is cut to the max. If a command needs longer, say so before starting it, or run it as steps that each fit. The user can raise the longest `timeout` allowed with BASH_MAX_TIMEOUT_MS in Claude Code's environment or settings; exporting it in a shell command has no effect.
+   * Set to true to run this command in the background. With it, `timeout` limits how long the command may run in the background before it is stopped (default 1800000 ms, max 7200000 ms). If a command needs longer, split it or first tell the user, who can raise the max with BASH_MAX_TIMEOUT_MS.
    */
   run_in_background?: boolean;
   /**
@@ -942,11 +954,11 @@ export interface GrepInput {
    */
   path?: string;
   /**
-   * Glob pattern to filter files (e.g. "*.js", "*.{ts,tsx}") - maps to rg --glob
+   * Glob pattern to filter files (e.g. "*.js", "*.{ts,tsx}") - maps to rg --glob. Spaces, and commas outside braces, separate patterns: write ? for one in a name.
    */
   glob?: string;
   /**
-   * Output mode: "content" shows matching lines (supports -A/-B/-C context, -n line numbers, head_limit), "files_with_matches" shows file paths (supports head_limit), "count" shows match counts (supports head_limit). Defaults to "files_with_matches".
+   * Output mode: "content" shows matching lines (supports -A/-B/-C context, -n line numbers, head_limit), "files_with_matches" shows file paths (supports head_limit), "count" shows matching lines per file, or matches if a multiline pattern can match a line break (supports head_limit). Defaults to "files_with_matches".
    */
   output_mode?: "content" | "files_with_matches" | "count";
   /**
@@ -3392,7 +3404,7 @@ export interface ArtifactInput {
    */
   scope?: "mine" | "shared" | "all";
   /**
-   * Title for the artifact — the name shown in the browser tab and gallery. A short, distinctive noun-phrase name — not a generic label, a summary, or a name with an appended explainer. Prefer a <title> tag at the top of the HTML itself; this parameter fills in only when the file lacks one in the first 8KB of the file, and never overrides the tag. HTML publishes only — Markdown pages keep their filename identity. Content always comes from file_path — there is no inline content parameter.
+   * Title for the artifact — the name shown in the browser tab and gallery. A short, distinctive noun-phrase name, in sentence case unless the user gave it — not a generic label, a summary, or a name with an appended explainer. Prefer a <title> tag at the top of the HTML itself; this parameter fills in only when the file lacks one in the first 8KB of the file, and never overrides the tag. HTML publishes only — Markdown pages keep their filename identity. Content always comes from file_path — there is no inline content parameter.
    */
   title?: string;
   /**
@@ -3468,7 +3480,7 @@ export interface EnterWorktreeInput {
 }
 export interface ExitWorktreeInput {
   /**
-   * "keep" leaves the worktree and branch on disk; "remove" deletes the worktree and, unless a hook made it or git refuses, its branch.
+   * "keep" leaves the worktree and branch on disk; "remove" deletes the worktree and, unless a hook made it or git refuses, its branch; the result says if the branch could not be deleted.
    */
   action: "keep" | "remove";
   /**
@@ -4350,6 +4362,10 @@ export interface MonitorOutput {
    * True when the command ran in the sandbox only because its permission check relied on the sandbox; the settings would otherwise have exempted it.
    */
   keptInSandboxByCheck?: boolean;
+  /**
+   * True when the monitor is stopped at its caller's final response (a synchronous subagent's), so no event can follow that.
+   */
+  endsWithFinalResponse?: true;
 }
 export interface ProposeSkillsOutput {
   /**

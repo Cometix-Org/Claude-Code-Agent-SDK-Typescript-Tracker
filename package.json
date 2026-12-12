@@ -1,6 +1,6 @@
 {
   "name": "@anthropic-ai/claude-agent-sdk",
-  "version": "0.3.341",
+  "version": "0.3.346",
   "main": "sdk.mjs",
   "types": "sdk.d.ts",
   "exports": {
@@ -23,6 +23,10 @@
     "./bridge": {
       "types": "./bridge.d.ts",
       "default": "./bridge.mjs"
+    },
+    "./testing": {
+      "types": "./testing.d.ts",
+      "default": "./testing.mjs"
     },
     "./sdk-tools": {
       "types": "./sdk-tools.d.ts"
@@ -61,14 +65,14 @@
     "zod": "^4.0.0"
   },
   "optionalDependencies": {
-    "@anthropic-ai/claude-agent-sdk-linux-x64": "0.3.341",
-    "@anthropic-ai/claude-agent-sdk-linux-arm64": "0.3.341",
-    "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "0.3.341",
-    "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "0.3.341",
-    "@anthropic-ai/claude-agent-sdk-darwin-x64": "0.3.341",
-    "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.341",
-    "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.341",
-    "@anthropic-ai/claude-agent-sdk-win32-arm64": "0.3.341"
+    "@anthropic-ai/claude-agent-sdk-linux-x64": "0.3.346",
+    "@anthropic-ai/claude-agent-sdk-linux-arm64": "0.3.346",
+    "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "0.3.346",
+    "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "0.3.346",
+    "@anthropic-ai/claude-agent-sdk-darwin-x64": "0.3.346",
+    "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.346",
+    "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.346",
+    "@anthropic-ai/claude-agent-sdk-win32-arm64": "0.3.346"
   },
   "files": [
     "sdk.mjs",
@@ -79,26 +83,28 @@
     "agentSdkTypes.d.ts",
     "bridge.mjs",
     "bridge.d.ts",
+    "testing.mjs",
+    "testing.d.ts",
     "browser-sdk.js",
     "browser-sdk.d.ts",
     "extractFromBunfs.js",
     "extractFromBunfs.d.ts",
     "manifest.json",
     "manifest.zst.json",
-    "core-1310mtg2.mjs",
-    "core-32hasa72.mjs",
-    "core-6f7dsb58.mjs",
-    "core-b6f47119.mjs",
-    "core-cp3emxws.mjs",
-    "core-e3refxmx.mjs",
-    "core-md87pf6n.mjs",
-    "core-qsn9maws.mjs",
-    "core-rg8ddcx8.mjs",
-    "core-rnwv1wvy.mjs",
-    "core-saxrjber.mjs",
-    "core-v0z85svh.mjs",
-    "core-v82v65et.mjs",
-    "core-wmhb0ydh.mjs"
+    "core-2tx0v2ed.mjs",
+    "core-2w33prcn.mjs",
+    "core-5j1wss6t.mjs",
+    "core-8m6cva3c.mjs",
+    "core-94ymqzjk.mjs",
+    "core-cg8e74rp.mjs",
+    "core-e2ft5w02.mjs",
+    "core-eeqdvge4.mjs",
+    "core-gvfks88k.mjs",
+    "core-kkp0tv8h.mjs",
+    "core-pmrdegrk.mjs",
+    "core-qbdprhdk.mjs",
+    "core-qd8qy50g.mjs",
+    "core-sxqwkf37.mjs"
   ],
-  "claudeCodeVersion": "2.1.341"
+  "claudeCodeVersion": "2.1.346"
 }

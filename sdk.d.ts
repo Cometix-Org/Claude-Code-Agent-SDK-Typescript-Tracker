@@ -236,6 +236,19 @@ export declare type BaseHookInput = {
      */
     level: string;
   };
+  /**
+   * ID of the model in use, including any [1m] suffix. In a subagent, this is the subagent's model. Present on events such as PreToolUse, PostToolUse, PermissionRequest, Stop and SubagentStop, and on SessionStart when known.
+   */
+  model?: string;
+  /**
+   * Context window of `model`. Present on the same events as `model`, except SessionStart.
+   */
+  context_window?: {
+    /**
+     * Size of the model's context window, in tokens
+     */
+    context_window_size: number;
+  };
 };
 
 export declare type BaseOutputFormat = {
@@ -377,6 +390,7 @@ export declare type CanUseTool = (
      * prompt on its decline option and offer no one-key approve shortcut.
      */
     defaultToNo?: boolean;
+
     /**
      * Auto mode's safety check did not run for this call. Show it to a person.
      * An allow covers this call only. See `Options.askWhenAutoModeCannotCheck`.
@@ -2394,9 +2408,10 @@ export declare type Options = {
    * How the `mcpServers` that Claude Code runs or connects to (stdio, SSE, HTTP) reach it.
    * In-process servers (`createSdkMcpServer`) are not affected.
    * - `'initialize'` (default) - Sent over stdin, so server `env` and `headers` stay off the
-   *   command line, where other users of the machine could read them. The first prompt waits for
-   *   Claude Code's answer, and the session ends if Claude Code fails to start or is too old to read
-   *   them. Requires Claude Code 2.1.326 or newer; the bundled one qualifies. An older one started
+   *   command line, where other users of the machine could read them. The first prompt, and every
+   *   other request made on the `Query` (`setPermissionMode()`, …), waits for Claude Code's answer,
+   *   and the session ends if Claude Code fails to start or is too old to read them. Requires Claude
+   *   Code 2.1.326 or newer; the bundled one qualifies. An older one started
    *   through `pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess` fails at startup.
    *   `initializationResult().mcp_servers_applied` is true when Claude Code took the servers at
    *   launch, which does not mean each connected; on false the session may run without them, and a
@@ -2404,6 +2419,9 @@ export declare type Options = {
    *   starts, such as a background session.
    * - `'argv'` - Sent in one `--mcp-config` flag: works with any Claude Code version, but puts
    *   server `env` and `headers` on the command line.
+   *
+   * Either way, a limit needed before the session does anything belongs in the options, not in a
+   * later request (see `settingsDelivery`).
    *
    * A launch given `--sdk-url` (through `extraArgs` or `executableArgs`) always uses
    * `--mcp-config`, because that session cannot read the request at launch.
@@ -2634,20 +2652,28 @@ export declare type Options = {
    * **With `settings`:** when `settings` is given inline (an object or JSON string,
    * not a file path) and has its own `sandbox` block, this option is merged into
    * it. A value this option sets replaces the value at the same path, and a
-   * value it does not set is kept, with two exceptions: a
+   * value it does not set is kept, with three exceptions: a
    * `filesystem.disabled: true` is dropped when this option sets `filesystem`,
-   * a `credentials.files` deny entry or `credentials.preset: 'standard'`, since
-   * it would switch those off; and a
+   * a `credentials.files` entry or `credentials.preset: 'standard'`, since
+   * it can switch those off, unless this option sets it too; a
+   * `filesystem.allowRead` entry is dropped when it is at or inside a path in this
+   * option's `filesystem.denyRead`, unless this option sets `allowRead`; and a
    * `network.httpProxyPort` or `network.socksProxyPort` is dropped when this
    * option sets `network.allowedDomains`, a `network.deniedDomains` entry or
    * `network.strictAllowlist: true` and does not set that port itself, since
-   * traffic through your own proxy is not checked against those lists. Nested
-   * objects merge key by key, except `ripgrep` and
+   * traffic through your own proxy is not checked against those lists. To keep a
+   * dropped `allowRead` path readable, list it in this option's `allowRead`. A
+   * wildcard entry is judged by the folder before the wildcard, and is also
+   * dropped when that folder contains a denied path, even one the wildcard cannot
+   * match. A trailing `/**` only names the folder. Links are not followed, and
+   * wildcards in `denyRead` are not expanded. Nested objects merge key by key, except `ripgrep` and
    * `network.tlsTerminate`, which this option replaces whole; and the restriction
    * lists (`filesystem.denyRead`, `filesystem.denyWrite`, `network.deniedDomains`,
    * `credentials.files`, `credentials.envVars`) from both are combined instead, a
    * `deny` from either side winning over a `mask` for the same credential path or
    * variable. A `settings` file path cannot be combined with this option.
+   *
+   * See also `settingsDelivery`.
    *
    * @example Enable sandboxing with auto-allow
    * ```typescript
@@ -2676,7 +2702,7 @@ export declare type Options = {
    * or a settings object. These are loaded into the "flag settings" layer,
    * which has the highest priority among user-controlled settings.
    *
-   * Equivalent to the `--settings` CLI flag.
+   * Equivalent to the `--settings` CLI flag (see also `settingsDelivery`).
    *
    * @example Inline settings object
    * ```typescript
@@ -2730,6 +2756,36 @@ export declare type Options = {
    * ```
    */
   managedSettings?: Settings;
+
+  /**
+   * How inline `settings` (an object or JSON string, merged with the `sandbox` option) reach Claude
+   * Code; a `settings` file path always goes on the command line.
+   * - `'argv'` (default; leaving it unset is deprecated) - One `--settings` flag. Works with any
+   *   version, but other users of the machine can read it, and settings can hold credentials (`env`).
+   * - `'initialize'` - Over stdin, off the command line of the Claude Code this SDK starts. Needs
+   *   Claude Code 2.1.327 or newer (the bundled one qualifies); an older one exits at startup with an
+   *   unknown-option error. The first prompt and every other request made on the `Query`
+   *   (`setPermissionMode()`, `applyFlagSettings()`, …) wait until Claude Code confirms the
+   *   settings, and the session ends if it doesn't. A launch given `--sdk-url` keeps `--settings`.
+   *   Set `'argv'` for these other launches, which end under `'initialize'`: a cloud session (no
+   *   confirmation), `--bg` or `--worktree --tmux` (the settings go unread), and your own
+   *   `--settings` in `extraArgs` or `executableArgs` (refused beside settings on stdin).
+   *
+   * Either way, a limit needed before the session does anything (a permission mode, deny rules)
+   * belongs in the options, not in a request made after `query()`: a session can begin work by itself
+   * (a resumed tool call, a due scheduled task) before Claude Code handles that request. And cap any
+   * `settings.env` value taken from a user: Linux cannot start a program with an argument or
+   * environment variable over 128 KiB, so a command hook, Bash command or stdio MCP server that
+   * inherits one cannot start, nor, under `'argv'`, can Claude Code; and a command hook that cannot
+   * start blocks nothing unless it sets `onFailure: 'block'`.
+   *
+   * A future release defaults to `'initialize'`. Until then, an app that sets
+   * `pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess` with inline `settings` or `sandbox` and
+   * this option unset gets one `DeprecationWarning` per process, except with `--sdk-url`.
+   *
+   * @default 'argv'
+   */
+  settingsDelivery?: "argv" | "initialize";
 
   /**
    * Control which filesystem settings to load.
@@ -3572,9 +3628,11 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<
     >;
     enableWeakerNestedSandbox: z.ZodOptional<z.ZodBoolean>;
     allowNestedUserNamespaces: z.ZodOptional<z.ZodBoolean>;
+    allowNewRepositories: z.ZodOptional<z.ZodBoolean>;
     enableWeakerNetworkIsolation: z.ZodOptional<z.ZodBoolean>;
     allowAppleEvents: z.ZodOptional<z.ZodBoolean>;
     excludedCommands: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    allowManagedExcludedCommandsOnly: z.ZodOptional<z.ZodBoolean>;
     ripgrep: z.ZodOptional<
       z.ZodObject<
         {
@@ -3999,10 +4057,10 @@ export declare interface Query extends AsyncGenerator<SDKMessage, void> {
     servers: Record<string, McpServerConfig>,
   ): Promise<McpSetServersResult>;
   /**
-   * Stream input messages to the query.
-   * Used internally for multi-turn conversations.
+   * Stream user messages to the query.
    *
-   * @param stream - Async iterable of user messages to send
+   * @param stream - Async iterable of {@link SDKUserMessage} items to send
+   * @throws a TypeError when an item is a control message. Earlier items are still sent.
    */
   streamInput(stream: AsyncIterable<SDKUserMessage>): Promise<void>;
   /**
@@ -4036,6 +4094,7 @@ export declare interface Query extends AsyncGenerator<SDKMessage, void> {
   close(): void;
 }
 
+/** A control message in a `prompt` stream, such as a `control_request`, ends the query with a TypeError. An `update_environment_variables` item is skipped, with a process warning. */
 export declare function query(_params: {
   prompt: string | AsyncIterable<SDKUserMessage>;
   options?: Options;
@@ -4219,6 +4278,22 @@ export declare type ResolveSettingsOptions = {
    * @alpha
    */
   registryPolicyFingerprint?: () =>
+    | {
+        hklm: string | null;
+        hkcu: string | null;
+      }
+    | undefined;
+  /**
+   * On native Windows, reads the registry policy in place of reg.exe, whose
+   * start can hold the calling thread for seconds. Return the text, as written
+   * (unexpanded), of the `Settings` value of `SOFTWARE\Policies\ClaudeCode`
+   * in each hive, `null` where that value is not there, or `undefined` where
+   * either cannot be told: reg.exe then runs, as after a throw, a promise or an
+   * empty text. It is called synchronously when a read is due, and its answer is
+   * that read. Pass it on every call: a read begun without it uses reg.exe.
+   * @alpha
+   */
+  readRegistryPolicy?: () =>
     | {
         hklm: string | null;
         hkcu: string | null;
@@ -4501,6 +4576,7 @@ export declare type SDKAssistantMessage = {
    * Uuids of earlier messages that this message replaces: after a refusal fallback, or after a response that the CLI dropped, such as one whose tool call could not be parsed. It can name user messages too, such as a refused attempt's tool results. Remove the named messages when this one arrives. After a refusal fallback it is idempotent with the end-of-turn model_refusal_fallback notice.
    */
   supersedes?: UUID[];
+
   /**
    * True when this assistant message was truncated by an interrupt/abort or a broken stream: stop_reason was never received and the content may end mid-word. Absent on normally completed messages.
    */
@@ -5123,7 +5199,7 @@ declare type SDKControlGetSettingsRequest = {
 };
 
 /**
- * Reads the end of one background shell or Monitor task's output: at most the last 8 KiB the command wrote, the same tail the terminal's /tasks detail view reads. Read-only and no model turn; a host polls it while the task runs, and can read it once more after the task ends. The output is whatever the command printed, escape sequences included: render it as plain text. Refused for a task_id that is neither a shell or Monitor task of this session nor shaped like one (an ended task's id whose file is gone reads as empty), and on a lane that redacts what it persists (a Remote Control bridge worker; a tenant worker, unless it has been switched on for a Claude Code session on a tool container).
+ * Reads the end of one background shell or Monitor task's output: at most the last 8 KiB the command wrote, the same tail the terminal's /tasks detail view reads. Read-only and no model turn; a host polls it while the task runs, and can read it once more after the task ends. The output is whatever the command printed, escape sequences included: render it as plain text. Refused for a task_id that is neither a shell or Monitor task of this session nor shaped like one (an ended task's id whose file is gone reads as empty), and on a lane that redacts what it persists (a Remote Control bridge worker; a tenant worker, unless it has been switched on for a Claude Code session).
  */
 declare type SDKControlGetTaskOutputRequest = {
   subtype: "get_task_output";
@@ -5271,6 +5347,7 @@ export declare type SDKControlGetUsageResponse = {
       utilization_precise?: number | null;
       resets_at: string | null;
     }[];
+
     extra_usage?: {
       is_enabled: boolean;
       monthly_limit: number | null;
@@ -5534,7 +5611,7 @@ declare type SDKControlInitializeRequest = {
    */
   systemPromptSnapshot?: boolean;
   /**
-   * Custom workflow body for the plan-mode system reminder. Replaces the default code-implementation phases; the CLI still wraps it with the read-only enforcement preamble and the ExitPlanMode protocol footer.
+   * Custom workflow body for the plan-mode system reminder. Replaces the default workflow; the CLI still wraps it with the read-only enforcement preamble and the ExitPlanMode protocol footer.
    */
   planModeInstructions?: string;
 
@@ -5582,6 +5659,11 @@ declare type SDKControlInitializeRequest = {
    * MCP servers for Claude Code to run or connect to, keyed by server name: the serializable entries of the SDK `mcpServers` option (host-resident servers go in sdkMcpServers), as the stdin form of one --mcp-config item, which keeps server credentials (stdio `env`, http and sse `headers`) off the command line. Read only at launch under --await-initialize, and then handled as --mcp-config: an invalid entry is skipped and reported in system/init, not fatal; one difference is that a Claude Code process this one starts is not handed them. Without that flag, on a repeated initialize, or over a remote session transport it loads nothing; use mcp_set_servers in a running session. mcp_servers_applied in the response says whether these are the set read at launch.
    */
   mcpServers?: Record<string, coreTypes.McpServerConfigForProcessTransport>;
+
+  /**
+   * The settings of the host that starts Claude Code, in the same shape as an SDK `settings` object: the stdin form of an inline --settings, which keeps them off that Claude Code process's command line. Claude Code still hands them to a Claude Code process that it starts itself, on that process's command line. Read only by a CLI launched with --await-initialize and --initialize-fields=settings. It applies them as it applies --settings, before it reads any settings, and exits with code 1 when it cannot; startup_failure_reason then says why, where the host set CLAUDE_CODE_STARTUP_FAILURE_RESULTS. Without those flags, on a repeated initialize, or over a remote session transport the field sets nothing; settings_applied in the response reports whether these settings are the ones taken at launch.
+   */
+  settings?: Record<string, unknown>;
 };
 
 /**
@@ -5618,6 +5700,11 @@ export declare type SDKControlInitializeResponse = {
    * Whether every plugin this initialize listed is loaded: true when each one is among the plugins the process loaded at launch (from `plugins` under --await-initialize, or from --plugin-dir), so a re-sent initialize naming the launch set also reads true; false otherwise. The `plugins` field never loads anything after launch. Absent when the request listed no plugins, and on CLIs that predate the field (those never read `plugins`).
    */
   plugins_applied?: boolean;
+
+  /**
+   * Whether the `settings` in this initialize are the ones the process took at launch under --initialize-fields=settings, so a re-sent initialize with the same settings also reads true. False: this Claude Code knows the field and does not confirm these settings, for example because the flag was lost on the way, the process was started with others, or they are nested too deeply to compare. Absent when the request carried none, on CLIs that predate this key, and from responders that do not take them. True does not say that every rule in them is in force: list_permission_rules does. The request's `settings` field sets nothing after launch. A host that sent `settings` must send no prompt until this is true; the TypeScript SDK holds the prompt, and ends the session on any other answer.
+   */
+  settings_applied?: boolean;
 
   /**
    * Whether the `mcpServers` in this initialize are the set the process read at launch under --await-initialize, so a re-sent initialize naming the same set also reads true; false otherwise. True says they were taken as an --mcp-config item, not that each one connected: a server missing from system/init mcp_servers was not loaded. The field loads nothing after launch. Absent when the request named none, and on CLIs that predate the field, which never read `mcpServers`: a host that sent servers must treat absence as not applied.
@@ -5891,6 +5978,10 @@ declare type SDKControlPermissionRequest = {
    * True when the ask must not be approvable by a single stray keystroke (PermissionAskDecision.defaultToNo): a terminal-style prompt opens on its decline option and takes no digit shortcut. Hosts rendering approve options should not pre-select approve when set.
    */
   default_to_no?: boolean;
+  /**
+   * Set when Claude doesn't wait for the answer, as for a call that auto mode blocked in a turn that has ended. A host can leave its message box in place.
+   */
+  non_blocking?: true;
   /**
    * Auto mode's safety check did not run for this call. Show it to a person. An allow covers this call only, so permission updates sent with it are dropped.
    */
@@ -6260,14 +6351,14 @@ declare type SDKControlStopTaskRequest = {
 };
 
 /**
- * Writes settings through the CLI's own writer. For localSettings, merges the given keys into the project's local settings file (canonical store root, gitignore upkeep, hardened write) and live-applies them — the same path /config uses; allowlist: outputStyle. For userSettings, takes effortLevel only and saves it as the default for the session's current model, under modelSettings as /effort saves it ('max' is session-only and is not written; the running session's level is not set here — send apply_flag_settings for that). Unlike apply_flag_settings, which only touches the session-scoped flag layer. Each file feeds hook and permission-rule loading, so each allowed key is a security decision. String values only (key deletion is not supported); refused on remote transports and in sessions whose --setting-sources exclude the target source.
+ * Writes settings through the CLI's own writer. For localSettings, merges the given keys into the project's local settings file (canonical store root, gitignore upkeep, hardened write) and live-applies them — the same path /config uses; allowlist: outputStyle. For userSettings, takes effortLevel only and saves it as the default for the session's current model, under modelSettings as /effort saves it ('max' is session-only and is not written; the running session's level is not set here — send apply_flag_settings for that). For projectConfig, takes hasClaudeMdExternalIncludesApproved only, as 'true' or 'false': the person's answer to whether instruction files from outside the project load. Unlike apply_flag_settings, which only touches the session-scoped flag layer. Each file feeds hook and permission-rule loading, so each allowed key is a security decision. String values only (key deletion is not supported); refused on remote transports and in sessions whose --setting-sources exclude the target source.
  */
 declare type SDKControlUpdateSettingsRequest = {
   subtype: "update_settings";
   /**
-   * Which settings file to write: the project's local settings file, where /config's writes land, or the user's settings file, which takes effortLevel only.
+   * Which settings file to write: the project's local settings file, where /config's writes land, or the user's settings file, which takes effortLevel only. projectConfig is the project's entry in ~/.claude.json.
    */
-  source: "localSettings" | "userSettings";
+  source: "localSettings" | "userSettings" | "projectConfig";
   settings: Record<string, unknown>;
 };
 
@@ -6738,9 +6829,9 @@ export declare type SDKPermissionDenial = {
   tool_use_id: string;
   tool_input: Record<string, unknown>;
   /**
-   * Set when auto mode refused the call without a safety check. It was not judged unsafe. 'no_check_in_session': the safety check does not run for this session. 'no_verdict': the check gave no verdict on this call, as in an outage. Absent once a retry has run or been judged. New values are additive.
+   * Set when the call was refused without auto mode's safety check. It was not judged unsafe. 'no_check_in_session': the safety check does not run for this session. 'no_verdict': the check gave no verdict on this call, as in an outage. 'nobody_to_ask': outside auto mode the call needed a person's approval in place of the check, and nobody could be asked. Absent once a retry has run or been judged. New values are additive.
    */
-  auto_mode_unchecked?: "no_check_in_session" | "no_verdict";
+  auto_mode_unchecked?: "no_check_in_session" | "no_verdict" | "nobody_to_ask";
 };
 
 /**
@@ -7084,6 +7175,7 @@ export declare type SDKResultSuccess = {
    * User-initiated sends still waiting in the command queue or, in a hosted remote session (CLAUDE_CODE_REMOTE), held back before they reach it, when this result was produced. Greater than 0 means at least one more user turn (and result) follows without further input, barring cancellation; 0 means none is pending, or the session is ending (end_session or a shutdown latched mid-turn discards the backlog). Queued sends may coalesce into fewer turns, so this counts pending sends, not remaining results. System-generated queue entries are not counted. Absent on fatal startup results and on surfaces without a command queue.
    */
   queued_turn_count?: number;
+
   structured_output?: unknown;
   deferred_tool_use?: SDKDeferredToolUse;
   terminal_reason?: TerminalReason;
@@ -8007,7 +8099,7 @@ export declare interface Settings {
    */
   apiKeyHelper?: string;
   /**
-   * Command that outputs a JSON object of HTTP headers to add to model requests. Set in MDM or the managed settings file, it also adds them to sign-in, token refresh and settings requests to a Claude apps gateway. Requests that carry them follow no redirect. It runs again in the background after 5 minutes (or CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS). Requests wait for a new run shortly before a JWT it printed expires, and after a 401 or 403 response. Its headers override ANTHROPIC_CUSTOM_HEADERS. A run that outputs an Authorization, Host, x-api-key, If-* or anthropic-* header fails. A failed background run keeps the previous headers. After any other failed run, requests are sent without its headers. Honored from managed settings, a --settings/SDK-supplied settings file, and user settings. Project and local settings are ignored. If managed settings set ANTHROPIC_CUSTOM_HEADERS, only a managed helper runs. Set next to forceLoginGatewayUrl in MDM or the managed settings file, it takes precedence over server-managed settings.
+   * Command that outputs a JSON object of HTTP headers to add to model requests. Set in MDM or the managed settings file, it also adds them to sign-in, token refresh and settings requests to a Claude apps gateway. Requests that carry them follow no redirect. It runs again in the background after 5 minutes (or CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS). Requests wait for a new run shortly before a JWT it printed expires, and after a 401 or 403 response. Its headers override ANTHROPIC_CUSTOM_HEADERS. A run that outputs an Authorization, Host, x-api-key, If-* or anthropic-* header fails. A failed background run keeps the previous headers. After any other failed run, requests are sent without its headers. Honored from managed settings and user settings only. An empty string in --settings turns off one from user settings. If managed settings set ANTHROPIC_CUSTOM_HEADERS, only a managed helper runs. Set next to forceLoginGatewayUrl in MDM or the managed settings file, it takes precedence over server-managed settings.
    */
   customHeadersHelper?: string;
   /**
@@ -8188,6 +8280,10 @@ export declare interface Settings {
      * Never wait for a person to answer a tool permission prompt: a call that would prompt is denied at once, the model is told, and the turn carries on. This is what --permission-prompts none does for -p, in every kind of session, subagents and agent teams included. Allow rules, the permission mode, auto mode's classifier and PermissionRequest hooks decide first, as they do without it; it only ever denies, and allows nothing. Claude's questions and plan mode's tools are not offered to the model, and an MCP server's request for input is cancelled unless an Elicitation hook answers it. An app or script that answers prompts through canUseTool or --permission-prompt-tool is not asked either: answer from a PermissionRequest hook instead. Read from user settings, --settings and managed settings; project and local settings are ignored, and true in any of those sources wins.
      */
     denyInsteadOfPrompting?: boolean;
+    /**
+     * Managed settings only. With "WebFetch" in the managed permissions.ask rules, a site in the managed permissions.allow rules, such as "WebFetch(domain:example.com)", is fetched without asking. Every other site still asks.
+     */
+    webFetchAllowRulesSkipAsk?: boolean;
     /**
      * Additional directories to include in the permission scope
      */
@@ -8383,7 +8479,7 @@ export declare interface Settings {
              */
             if?: string;
             /**
-             * Shell interpreter. 'bash' uses your $SHELL (bash/zsh/sh); 'powershell' uses pwsh. Defaults to bash (powershell on Windows without Git Bash).
+             * Shell interpreter. 'bash' uses Git Bash on Windows and /bin/sh, which may not be bash, elsewhere; 'powershell' uses pwsh. Defaults to bash (powershell on Windows without Git Bash).
              */
             shell?: "bash" | "powershell";
             /**
@@ -10203,7 +10299,7 @@ export declare interface Settings {
      */
     failIfUnavailable?: boolean;
     /**
-     * macOS and Linux/WSL only: approve a Bash command that will run inside the sandbox without a permission prompt, unless a deny rule, a command-specific ask rule or a safety check stops it. Default: false, so sandboxed commands go through the same permission flow as any other command. Has no effect on native Windows.
+     * macOS and Linux/WSL only: approve a Bash command that will run inside the sandbox without a permission prompt, unless a deny rule, a command-specific ask rule or a safety check stops it. Default: false, so sandboxed commands go through the same permission flow as any other command. Approves nothing in auto mode, and has no effect on native Windows.
      */
     autoAllowBashIfSandboxed?: boolean;
     /**
@@ -10287,7 +10383,7 @@ export declare interface Settings {
     };
     credentials?: {
       /**
-       * Whether sandboxed commands are kept from reading the known credential stores: SSH, AWS, Google Cloud, Azure, Okta, Vault, Terraform, GnuPG and Claude Code's sign-in tokens, in their default places in the home folder and, on Windows, %APPDATA% (in ~/.ssh, known_hosts, allowed_signers and up to 100 *.pub files stay readable). "standard", the default, denies them as filesystem.denyRead would, so filesystem.allowRead can open one store again. "none" turns the list off. In the Code tab of a third-party Claude Desktop, the list holds only Claude Code's sign-in tokens where only the limits that Desktop sets turn the sandbox on. On Linux and WSL, a credentials.files mask on a file in a store leaves the rest of that store to your own entries, and a command that is already running can read a store that is created or replaced after it started. Environment variables, the macOS Keychain, Windows Credential Manager, an API key that Claude Code saved in ~/.claude.json and, on WSL, the Windows profile are not covered. On native Windows this applies to the "mxc" backend only: the sandbox account of "sandboxuser" has a list of its own. On Linux and WSL it does not apply with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB. In managed settings, "standard" also keeps users from setting filesystem.disabled. Only honored from user, managed/policy, or CLI (`--settings`) settings — project settings (.claude/settings.json and .claude/settings.local.json) are ignored, and so is a filesystem.allowRead there that names a store on the list.
+       * Whether sandboxed commands are kept from reading the known credential stores: SSH, AWS, Google Cloud, Azure, Okta, Vault, Terraform, GnuPG and Claude Code's sign-in tokens, in their default places in the home folder and, on Windows, %APPDATA% (in ~/.ssh, known_hosts, allowed_signers and up to 100 *.pub files stay readable). "standard", the default, denies them as filesystem.denyRead would, so filesystem.allowRead can open one store again. "none" turns the list off. In Claude Desktop's Code tab, the list holds only Claude Code's sign-in tokens where only the limits that Desktop sets turn the sandbox on. On Linux and WSL, a credentials.files mask on a file in a store leaves the rest of that store to your own entries, and a command that is already running can read a store that is created or replaced after it started. Environment variables, the macOS Keychain, Windows Credential Manager, an API key that Claude Code saved in ~/.claude.json and, on WSL, the Windows profile are not covered. On native Windows this applies to the "mxc" backend only: the sandbox account of "sandboxuser" has a list of its own. On Linux and WSL it does not apply with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB. In managed settings, "standard" also keeps users from setting filesystem.disabled. Only honored from user, managed/policy, or CLI (`--settings`) settings — project settings (.claude/settings.json and .claude/settings.local.json) are ignored, and so is a filesystem.allowRead there that names a store on the list.
        */
       preset?: "standard" | "none";
       /**
@@ -10415,6 +10511,10 @@ export declare interface Settings {
      */
     allowNestedUserNamespaces?: boolean;
     /**
+     * macOS only: Let sandboxed commands clone or create a git repository in a new folder, in the working directory or one folder down. Folders whose name begins with a dot are not covered. The sandbox otherwise stops them, because it keeps git hooks and git config there read-only. Linux and WSL do not need this. Repositories that are already there, at most two folders down, stay protected, and sandboxed commands cannot move them, or folders in .claude. **Reduces security**: git hooks and config in deeper folders, and files such as .mcp.json and .vscode in folders with no repository, are protected less well. Default: false. Only honored from user, managed/policy, or CLI (--settings) settings. Project settings (.claude/settings.json and .claude/settings.local.json) are ignored.
+     */
+    allowNewRepositories?: boolean;
+    /**
      * macOS only: Allow access to com.apple.trustd.agent in the sandbox. Needed for Go-based CLI tools (gh, gcloud, terraform, etc.) to verify TLS certificates when using httpProxyPort with a MITM proxy and custom CA. **Reduces security** — opens a potential data exfiltration vector through the trustd service. Default: false. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, true from project settings (.claude/settings.json and .claude/settings.local.json) is ignored (false there still applies).
      */
     enableWeakerNetworkIsolation?: boolean;
@@ -10423,10 +10523,13 @@ export declare interface Settings {
      */
     allowAppleEvents?: boolean;
     /**
-     * Command patterns (Bash permission-rule syntax) for commands to run outside the sandbox. An entry takes a call out of the sandbox only when every command in the call matches an entry: in a Bash pipe or a chain such as `a && b`, each part needs its own match. Some calls stay sandboxed whatever the entries, such as one with a `cd`, a command substitution, or a redirect other than a file-descriptor duplication like `2>&1`, a heredoc included. A convenience, not a security boundary: excluded commands still go through the permission flow. Merged across settings sources. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored.
+     * Command patterns (Bash permission-rule syntax) for commands to run outside the sandbox. An entry takes a call out of the sandbox only when every command in the call matches an entry: in a Bash pipe or a chain such as `a && b`, each part needs its own match. Some calls stay sandboxed whatever the entries, such as one with a `cd`, a command substitution, or a redirect other than a file-descriptor duplication like `2>&1`, a heredoc included. A convenience, not a security boundary: excluded commands still go through the permission flow. Merged across settings sources. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With allowManagedExcludedCommandsOnly, only managed settings supply it.
      */
     excludedCommands?: string[];
-
+    /**
+     * When true (and set in managed settings), only excludedCommands entries from managed settings count. Entries in user, project, local and --settings sources are ignored, and /sandbox exclude is refused. It neither turns the sandbox on nor closes dangerouslyDisableSandbox. To require the sandbox, set enabled and failIfUnavailable to true and allowUnsandboxedCommands to false beside this setting.
+     */
+    allowManagedExcludedCommandsOnly?: boolean;
     /**
      * Custom ripgrep configuration for bundled ripgrep support. Only honored from user, managed/policy, or CLI (--settings) settings — project settings (.claude/settings.json and .claude/settings.local.json) are ignored.
      */
@@ -11402,6 +11505,7 @@ export declare type TerminalReason =
   | "background_requested"
   | "completed"
   | "budget_exhausted"
+  | "five_hour_line_reached"
   | "structured_output_retry_exhausted"
   | "tool_deferred_unavailable"
   | "turn_setup_failed";
