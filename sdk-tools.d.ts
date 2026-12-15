@@ -29,7 +29,6 @@ export type ToolInputSchemas =
   | WebFetchInput
   | WebSearchInput
   | AskUserQuestionInput
-  | SendFeedbackInput
   | ProjectsInput
   | EnterPlanModeInput
   | TaskCreateInput
@@ -74,7 +73,6 @@ export type ToolOutputSchemas =
   | WebFetchOutput
   | WebSearchOutput
   | AskUserQuestionOutput
-  | SendFeedbackOutput
   | EnterWorktreeOutput
   | ExitWorktreeOutput
   | TaskCreateOutput
@@ -452,6 +450,7 @@ export type ArtifactOutput =
       audience?: string;
       folder_audience?: "others" | "unknown";
       outsiders_invited?: true;
+      created_this_turn?: true;
       seq?: number;
       unchanged?: true;
       liveSubscription?: string;
@@ -478,6 +477,10 @@ export type ArtifactOutput =
       pins_enabled?: boolean;
       scope?: "shared" | "all";
       external_listed?: true;
+      search?: {
+        text?: string;
+        foreign?: true;
+      };
     }
   | {
       read: {
@@ -2737,56 +2740,6 @@ export interface AskUserQuestionInput {
     source?: string;
   };
 }
-export interface SendFeedbackInput {
-  /**
-   * What kind of feedback this is.
-   */
-  type: "bug" | "idea" | "missing_capability";
-  /**
-   * Short, specific one-line summary of the issue.
-   */
-  title: string;
-  /**
-   * Labeled bullets, in order: **What happened:** (observed vs. expected, exact error text if short); **What the user said:** (quoted, or "User didn't comment; observed by the model."); **Repro:** (minimal steps); **Evidence:** (request IDs, timestamps, paths, versions; omit if none); optionally a final **Cause:** only if verified in-session. One to three lines per bullet. No narrative paragraphs, no speculation, no secrets.
-   */
-  details: string;
-  /**
-   * Optional short tag naming the part of Claude Code this is about (e.g. "hooks config", "/help", "file editing"). Leave blank if unclear.
-   */
-  area?: string;
-  /**
-   * When the report is about MODEL BEHAVIOR (not a product bug), the closest failure mode, or `other` when it is a model-behavior issue that fits no listed value. Omit only when the report is a product/tool bug with no model-behavior component.
-   */
-  failure_mode?:
-    | "instruction_following"
-    | "destructive_actions"
-    | "code_quality"
-    | "repetition_and_looping"
-    | "model_regression"
-    | "overconfidence_and_hallucination"
-    | "context_and_memory"
-    | "overeager"
-    | "over_correction"
-    | "stopping_short"
-    | "dispute_or_decline"
-    | "subagent_overspawn"
-    | "tone_or_preachiness"
-    | "excessive_questions"
-    | "unwanted_scope"
-    | "other";
-  /**
-   * What kind of task the session was doing when the issue occurred, or `other` when it is a clear task that fits no listed value. Omit only if genuinely unclear.
-   */
-  task_category?:
-    | "code_edit"
-    | "debug"
-    | "explain"
-    | "plan"
-    | "shell"
-    | "search"
-    | "review"
-    | "other";
-}
 export interface ProjectsInput {
   method:
     | "project_info"
@@ -2805,7 +2758,7 @@ export interface ProjectsInput {
    */
   content?: string;
   /**
-   * project_write: a file inside the working directory to upload. The tool reads, encodes, and uploads directly — contents never enter your context. Mutually exclusive with content.
+   * project_write: a file to upload. The tool reads, encodes, and uploads directly — contents never enter your context. Mutually exclusive with content.
    */
   local_path?: string;
   /**
@@ -3363,7 +3316,7 @@ export interface ProposeGoalInput {
 }
 export interface ArtifactInput {
   /**
-   * Omit (or 'publish') to publish file_path. 'list' enumerates artifacts — the user's own by default, see `scope`; only `limit`, `scope` and `page_token` may accompany it. 'read' returns the content of the published artifact at `url` (raw HTML for the user's own; an isolated summary, steered by the optional `prompt`, for one someone else owns, though a page published in this session's own Slack channel can come back in full as untrusted content) — see **Calls**. 'watch', 'unwatch', and 'status' manage live-update subscriptions through which a session keeps track of new versions of an artifact published elsewhere, and those aren't available in this session: 'watch' only reports that — this session does not keep track of new versions — and 'status' lists this session's artifact watches (pass `url` to check one). 'upload_asset' adds one local media, PDF, font, or text file to an existing artifact — pass `url` and `file_path` (or `file_paths` for several in one call). 'list_assets' lists the files in an artifact's asset store (pass `url`; `after` continues a listing), 'read_asset' saves one of them to a local file named by its id (pass `url` and `asset_id`, optionally `out_dir`), and 'delete_asset' permanently removes one (pass `url` and `asset_id`). See **Artifact assets** above. 'pin' adds the artifact at `url` to the user's pinned list in their claude.ai sidebar and 'unpin' removes it (nothing else may accompany either) — private to the user, reversible, and no change to who can see the artifact.
+   * Omit (or 'publish') to publish file_path. 'list' enumerates artifacts — the user's own by default, see `scope`; only `limit`, `scope`, `search` and `page_token` may accompany it. 'read' returns the content of the published artifact at `url` (raw HTML for the user's own; an isolated summary, steered by the optional `prompt`, for one someone else owns, though a page published in this session's own Slack channel can come back in full as untrusted content) — see **Calls**. 'watch', 'unwatch', and 'status' manage live-update subscriptions through which a session keeps track of new versions of an artifact published elsewhere, and those aren't available in this session: 'watch' only reports that — this session does not keep track of new versions — and 'status' lists this session's artifact watches (pass `url` to check one). 'upload_asset' adds one local media, PDF, font, or text file to an existing artifact — pass `url` and `file_path` (or `file_paths` for several in one call). 'list_assets' lists the files in an artifact's asset store (pass `url`; `after` continues a listing), 'read_asset' saves one of them to a local file named by its id (pass `url` and `asset_id`, optionally `out_dir`), and 'delete_asset' permanently removes one (pass `url` and `asset_id`). See **Artifact assets** above. 'pin' adds the artifact at `url` to the user's pinned list in their claude.ai sidebar and 'unpin' removes it (nothing else may accompany either) — private to the user, reversible, and no change to who can see the artifact.
    */
   action?:
     | "publish"
@@ -3399,6 +3352,10 @@ export interface ArtifactInput {
    * list only: the `next_page_token` a listing of the same scope gave, to list the artifacts after it.
    */
   page_token?: string;
+  /**
+   * list only: words to look for. Returns the artifacts whose title has all of them and, where this account can search text, those whose text matches. The default `scope` is then 'all'. Not with `page_token`.
+   */
+  search?: string;
   /**
    * list only: 'mine' (default) lists artifacts the user owns; 'shared' lists artifacts other people shared with the user; 'all' lists both. Rows are labeled (mine)/(shared) whenever scope is not 'mine'.
    */
@@ -4220,10 +4177,6 @@ export interface AskUserQuestionOutput {
    * Set when the dialog auto-resolved after this many milliseconds of idle (user away from keyboard). Absent on every human-resolved path.
    */
   afkTimeoutMs?: number;
-}
-export interface SendFeedbackOutput {
-  success: boolean;
-  message: string;
 }
 export interface EnterWorktreeOutput {
   worktreePath: string;

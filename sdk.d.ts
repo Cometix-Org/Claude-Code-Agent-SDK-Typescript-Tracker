@@ -2470,7 +2470,7 @@ export declare type Options = {
    * Custom workflow instructions for plan mode. When `permissionMode` is
    * `'plan'`, this string replaces the default code-implementation workflow
    * body in the plan-mode system reminder. The CLI still wraps it with the
-   * read-only enforcement preamble and the ExitPlanMode protocol footer.
+   * read-only enforcement preamble and the footer on handing over the plan.
    */
   planModeInstructions?: string;
   /**
@@ -3241,7 +3241,7 @@ export declare type PostToolUseHookSpecificOutput = {
   hookEventName: "PostToolUse";
   additionalContext?: string;
   /**
-   * Host-asserted context shown to the auto-mode permission classifier alongside this tool call's result. In the live session the classifier may weigh a user statement relayed here as user intent (it can satisfy a consent bar a user turn would satisfy, never a hard boundary); values restored from saved session state are treated as unverified context only. Relay discipline is the host's obligation: put ONLY genuine user statements in intent-bearing positions — never tool output or model text dressed as one. Capped at 2000 UTF-16 code units, a budget shared across all hooks that contribute to one call (surrogate-pair-safe; emoji and other astral characters count as two). Honored on synchronous hook responses only: an async hook's late response arrives after the result message is frozen and this field in it is silently ignored. Security note: do not copy untrusted tool output or third-party text into it blindly — content placed here reaches the permission classifier with host-application framing. Applies only to calls the classifier transcript shows: read-only lookups the transcript omits (file reads, searches) and remote-engine shells produce no per-result line, and context attached to them is silently unused. Not a delivery channel: it is bound to a single call id and sized for a short assertion, not for relaying messages or events. Rewrite integrity: if this assertion describes output you are rewriting, return it in the SAME hook result as the rewrite — it is then dropped automatically if your rewrite is rejected or superseded by a later hook's rewrite; assertions returned without a rewrite are never invalidated by other hooks' rewrites, so a non-rewriting hook should assert only what holds regardless of other hooks' rewrites — hosts that need an assertion bound to exact output bytes should make it in the hook that produces those bytes. (Do NOT return an identity rewrite just to pair an assertion: hooks run in parallel on the ORIGINAL output, so an identity rewrite competes last-write-wins with sibling rewrites and can clobber a real redaction.)
+   * Host-asserted context shown to the auto-mode permission classifier alongside this tool call's result. Only the classifier inside Claude Code reads it. The API's server-side check doesn't receive it. To pass on what a person typed, send it as a user message with origin {kind:'human'}. In the live session the classifier may weigh a user statement relayed here as user intent (it can satisfy a consent bar a user turn would satisfy, never a hard boundary); values restored from saved session state are treated as unverified context only. Relay discipline is the host's obligation: put ONLY genuine user statements in intent-bearing positions — never tool output or model text dressed as one. Capped at 2000 UTF-16 code units, a budget shared across all hooks that contribute to one call (surrogate-pair-safe; emoji and other astral characters count as two). Honored on synchronous hook responses only: an async hook's late response arrives after the result message is frozen and this field in it is silently ignored. Security note: do not copy untrusted tool output or third-party text into it blindly — content placed here reaches the permission classifier with host-application framing. Applies only to calls the classifier transcript shows: read-only lookups the transcript omits (file reads, searches) and remote-engine shells produce no per-result line, and context attached to them is silently unused. Not a delivery channel: it is bound to a single call id and sized for a short assertion, not for relaying messages or events. Rewrite integrity: if this assertion describes output you are rewriting, return it in the SAME hook result as the rewrite — it is then dropped automatically if your rewrite is rejected or superseded by a later hook's rewrite; assertions returned without a rewrite are never invalidated by other hooks' rewrites, so a non-rewriting hook should assert only what holds regardless of other hooks' rewrites — hosts that need an assertion bound to exact output bytes should make it in the hook that produces those bytes. (Do NOT return an identity rewrite just to pair an assertion: hooks run in parallel on the ORIGINAL output, so an identity rewrite competes last-write-wins with sibling rewrites and can clobber a real redaction.)
    */
   classifierContext?: string;
   /**
@@ -4162,19 +4162,6 @@ export declare type ResolvedSettings = {
      * named.
      */
     didNotLoad: false | Array<"profile" | "registry" | "file">;
-    /**
-     * There, and `true`, from the first time in this process that a re-read of
-     * the registry policy which answered found other settings than those in
-     * force, although `registryPolicyFingerprint` had just returned what it
-     * returned around the read before. Mostly the host's function missed a
-     * change; a change between its answer and the read shows so too, and so does
-     * a policy that one read found gone, even if the next finds it again. It
-     * stays for the rest of the process. A re-read may end after the call that
-     * started it has returned, so a later call may be the first to show it. It
-     * says nothing of what changed. `resolveSettings` sends no event from a
-     * host's process: a host that wants to count this does so itself.
-     */
-    registryPolicyDifferedFromFingerprint?: true;
   };
 };
 
@@ -4249,41 +4236,6 @@ export declare type ResolveSettingsOptions = {
    */
   serverManagedSettings?: Settings;
   /**
-   * On native Windows, spares re-reads of the registry policy, each of which
-   * starts reg.exe at least twice on the calling thread. For the `Settings`
-   * value of `SOFTWARE\Policies\ClaudeCode` in each hive, as the reg.exe that
-   * this process starts sees it each time the function is called (read anew),
-   * return `null` where it is not there, else a text that changes whenever its
-   * type or its text as written (unexpanded) changes; return `undefined` where
-   * either cannot be told. Two values, neither of which is a JSON object, such
-   * as a number and its digits as text, may share a text; in doubt, give them
-   * different ones. A throw, or an answer that lacks a `null` or a non-empty
-   * text for either hive (a promise, say), is taken for `undefined`. Read
-   * natively: start no process, and do not call the SDK. It is called
-   * synchronously, on every platform: ahead of a process's first read if none
-   * has begun, ahead of each re-read that the SDK starts, again right after
-   * that read ends if what it returned before could be kept (the same call's
-   * function, perhaps after that call has returned) and, while an answer is
-   * kept or the two round a read were not the same, at every call once the
-   * reading is half an hour old. An answer is kept on native Windows alone,
-   * where reg.exe's read agreed with it on what is there (in HKLM a value that
-   * loaded, or none; in HKCU none) and the answer right after the read is the
-   * same; if it is not, the next answer that can tell, from the half hour on,
-   * brings a read. While later answers are the same as the kept one and no
-   * retry is owed, the reading in force stands and no reg.exe starts, till its
-   * read is six hours old. A later answer that can tell and differs brings a
-   * read at that call, even on a PC with no policy value, where the wait is
-   * otherwise six hours. The function supplies no policy. Pass it on every call:
-   * one without it reads as if there were no host function.
-   * @alpha
-   */
-  registryPolicyFingerprint?: () =>
-    | {
-        hklm: string | null;
-        hkcu: string | null;
-      }
-    | undefined;
-  /**
    * On native Windows, reads the registry policy in place of reg.exe, whose
    * start can hold the calling thread for seconds. Return the text, as written
    * (unexpanded), of the `Settings` value of `SOFTWARE\Policies\ClaudeCode`
@@ -4311,9 +4263,13 @@ export declare type RewindFilesResult = {
   insertions?: number;
   deletions?: number;
   /**
-   * Count of tracked files NOT restored or deleted because a symlink, hard link, or other non-regular file was detected at the tracked path, its parent directory no longer resolves to where it pointed when the checkpoint was taken, it is behind a link in a folder that sandboxed commands can write, or its backup could not be safely read. Only populated by a real (non-dryRun) rewind — on a dryRun response the field is never set and the preview counts do not reflect link-safety refusals. Absent or 0 on a real rewind means no link-safety refusals occurred; other per-file failures (for example a missing backup file) are not counted here; they are reported in telemetry, and when a file fails to restore and none changes the rewind itself fails (canRewind: false).
+   * Count of files NOT restored or deleted because a symlink, hard link, or other non-regular file was detected at the tracked path, its parent directory no longer resolves to where it pointed when the checkpoint was taken, it is on another computer and the session was resumed, it is behind a link in a folder that sandboxed commands can write, its backup could not be safely read, or a backup failed (see skippedForFailedBackup). Only populated by a real (non-dryRun) rewind — on a dryRun response the field is never set and the preview counts do not reflect link-safety refusals. Absent or 0 on a real rewind means no link-safety refusals occurred; other per-file failures (for example a missing backup file) are not counted here; they are reported in telemetry, and when a file fails to restore and none changes the rewind itself fails (canRewind: false).
    */
   skippedLinks?: number;
+  /**
+   * Count of files the rewind leaves as they are because a backup failed: each file whose backup failed at the checkpoint, every file created since such a failure (it may hold text moved out of one), and each file edited since that could not be backed up at all. A real rewind also counts them in skippedLinks. A dryRun reports the count too, and leaves these files out of filesChanged. Absent when there are none.
+   */
+  skippedForFailedBackup?: number;
 };
 
 export declare type SandboxCredentialsConfig = NonNullable<
@@ -5225,6 +5181,10 @@ declare type SDKControlGetTaskOutputResponse = {
    * Whether output holds only the end of a longer output (the last 8 KiB).
    */
   truncated: boolean;
+  /**
+   * The task_id of the request this answers. Clients that share a session can send the same request_id, so if this differs from the task_id you sent, the reply is to another client: drop it. An error reply names no task. Absent on an older CLI.
+   */
+  task_id?: string;
 };
 
 /**
@@ -5611,7 +5571,7 @@ declare type SDKControlInitializeRequest = {
    */
   systemPromptSnapshot?: boolean;
   /**
-   * Custom workflow body for the plan-mode system reminder. Replaces the default workflow; the CLI still wraps it with the read-only enforcement preamble and the ExitPlanMode protocol footer.
+   * Custom workflow body for the plan-mode system reminder. Replaces the default workflow; the CLI still wraps it with the read-only enforcement preamble and the footer on handing over the plan.
    */
   planModeInstructions?: string;
 
@@ -7100,7 +7060,7 @@ export declare type SDKResultError = {
    */
   result_index?: number;
   /**
-   * When the claude.ai credential this process's requests send ends for good, as an ISO 8601 instant, read as the result is written. For a stored claude.ai login it is the end of the login's refresh chain as stored at sign-in, which renewing the access token does not move. That date is the server's when it sent one and otherwise a 30-day estimate, and the real end can be up to 3 days earlier. The server is not asked, so a login revoked early still shows its date, and a date in the past means the login has probably ended, not that it has. Absent when no date is known, for every other credential (an API key, a token from the environment, another provider), on results this process did not number, and from older producers.
+   * When the claude.ai credential this process's requests send ends for good, as an ISO 8601 instant, read as the result is written. For a stored claude.ai login it is the end of the login's refresh chain as stored at sign-in, which renewing the access token does not move. That date is the server's when it sent one and otherwise a 30-day estimate, and the real end can be up to 3 days earlier. The server is not asked, so a login revoked early still shows its date, and a date in the past means the login has probably ended, not that it has. In a session under a sign-in to an Enterprise Admin Console organization, on any provider, it is that sign-in's end, or the login's if that is earlier. Up to 8 hours after the sign-in's end, Claude Code stops starting until someone signs in again. Absent when no date is known, for every other credential (an API key, a token from the environment, another provider outside such a session), on results this process did not number, and from older producers.
    */
   credential_expires_at?: string;
   fast_mode_state?: FastModeState;
@@ -7185,7 +7145,7 @@ export declare type SDKResultSuccess = {
    */
   result_index?: number;
   /**
-   * When the claude.ai credential this process's requests send ends for good, as an ISO 8601 instant, read as the result is written. For a stored claude.ai login it is the end of the login's refresh chain as stored at sign-in, which renewing the access token does not move. That date is the server's when it sent one and otherwise a 30-day estimate, and the real end can be up to 3 days earlier. The server is not asked, so a login revoked early still shows its date, and a date in the past means the login has probably ended, not that it has. Absent when no date is known, for every other credential (an API key, a token from the environment, another provider), on results this process did not number, and from older producers.
+   * When the claude.ai credential this process's requests send ends for good, as an ISO 8601 instant, read as the result is written. For a stored claude.ai login it is the end of the login's refresh chain as stored at sign-in, which renewing the access token does not move. That date is the server's when it sent one and otherwise a 30-day estimate, and the real end can be up to 3 days earlier. The server is not asked, so a login revoked early still shows its date, and a date in the past means the login has probably ended, not that it has. In a session under a sign-in to an Enterprise Admin Console organization, on any provider, it is that sign-in's end, or the login's if that is earlier. Up to 8 hours after the sign-in's end, Claude Code stops starting until someone signs in again. Absent when no date is known, for every other credential (an API key, a token from the environment, another provider outside such a session), on results this process did not number, and from older producers.
    */
   credential_expires_at?: string;
   fast_mode_state?: FastModeState;
@@ -7405,7 +7365,7 @@ export declare type SDKSystemMessage = {
      */
     path?: string;
     /**
-     * Present only when a managed-settings `enabledPlugins` entry dropped this --plugin-dir, SDK `plugins`, skills-directory or synced copy: the two halves of that entry, `name` and `marketplace`, and its value. `plugin_enabled` true: the entry turns that plugin on, and Claude Code does not accept this copy as that plugin. `plugin_enabled` false: the entry turns it off, and no directory copy of the name may load. Neither stops an install of the same name from another marketplace, which can load beside this row. `name` and `marketplace` are byte-exact, like `plugin`: control and bidi characters are not removed and the length is not bounded, so clean and bound them before showing them. `name` is as the entry spells it, which can differ from the copy (case, Unicode form, an earlier name of a built-in). `marketplace` is absent where the entry names no marketplace that an install could come from.
+     * Present only when a managed-settings `enabledPlugins` entry dropped this --plugin-dir, SDK `plugins`, skills-directory or synced copy: the two halves of that entry, `name` and `marketplace`, and its value. `plugin_enabled` true: the entry turns that plugin on, and Claude Code does not accept this copy as that plugin. `plugin_enabled` false: the entry turns it off, and no directory copy of the name may load. Neither stops an install of the same name from another marketplace, which can load beside this row. `name` and `marketplace` are byte-exact, like `plugin`: control and bidi characters are not removed and the length is not bounded, so clean and bound them before showing them. `name` is as the entry spells it, which can differ from the copy (case, Unicode form, an earlier name of a built-in, a plugin whose manifest gives it another name). `marketplace` is absent where the entry names no marketplace that an install could come from.
      */
     managed_lock?: {
       plugin_enabled: boolean;
@@ -10237,11 +10197,17 @@ export declare interface Settings {
    */
   gatewayInternalNetworks?: string[];
   /**
+   * The identity provider that people sign in to, with /login or claude auth login, for the gateway that ANTHROPIC_BASE_URL names in the same managed settings' env. The provider's token is then the only credential that Claude Code sends there, in place of an API key, auth token, apiKeyHelper or claude.ai login. Takes the value of Claude Desktop's inferenceIdpOidc: an object with clientId, and issuer (or authorizationUrl and tokenUrl), and optional scopes, bearerTokenType ("id_token", the default, or "access_token"), appendOfflineAccess, resource, redirectHost and redirectPort. The provider must allow http://127.0.0.1:<port>/gateway-sign-in/callback, which is not Claude Desktop's address. The port changes at each sign-in unless redirectPort sets it. Honored only from MDM or managed-settings.json; ignored in user, project and remote-delivered settings, and in a policy helper's output.
+   */
+  inferenceIdpOidc?: {
+    [k: string]: unknown;
+  };
+  /**
    * Controls whether the SDK parent tier (Options.managedSettings / --managed-settings) layers under this admin tier. "first-wins" (the default, except in a gateway session Claude Desktop's Code tab launched, where "merge" is): parent is dropped — admin tiers are the only policy source. "merge": parent's restrictive-only-filtered settings union under the admin winner. Has no effect when no admin tier exists (parent applies as the sole policy tier, still filtered restrictive-only).
    */
   parentSettingsBehavior?: "first-wins" | "merge";
   /**
-   * Controls how the managed settings sources compose. "first-wins" (default): the highest-priority source present (server-managed > MDM (managed plist / HKLM) > managed-settings.json) is the managed tier alone. "merge": every present source deep-merges with fixed precedence server-managed > MDM > managed-settings.json — scalars take the highest source's value (a restrictive boolean or enum — the allowManaged*Only locks, the disable* switches, the sandbox lock family — takes the strictest value any source sets) and arrays union, except fallbackModel, the restriction allowlists allowedMcpServers, allowedProviders, availableModels, strictKnownMarketplaces and allowedChannelPlugins, and sandbox.credentials.awsPairs and sandbox.ripgrep (the highest source that sets one owns it whole), modelOverrides (the whole map of the highest source that sets it, dropped when that source sits below the one that sets availableModels), managedMcpServers (server names union; a name set by two sources takes the higher source's whole entry), and the keys taken from the highest source only: the auth pins forceLoginOrgUUID, forceLoginMethod, forceLoginGatewayUrl and gatewayInternalNetworks, allowNestedModelAccessUnderForceLogin, the credential helpers apiKeyHelper, awsAuthRefresh, awsCredentialExport, gcpAuthRefresh, otelHeadersHelper and proxyAuthHelper, modelPicker, permissions.defaultMode, parentSettingsBehavior and the policyHelper configuration (env keeps its own per-key union). In both modes, a forceLoginOrgUUID, or a forceLoginMethod of claudeai or console, that this machine's own MDM policy or managed settings file sets applies ahead of server-managed settings. Honored only from the highest-priority source present; enable it only when every lower source is admin-controlled, since lower sources then contribute entries such as permissions.allow. HKCU and --managed-settings never take part in the merge.
+   * Controls how the managed settings sources compose. "first-wins" (default): the highest-priority source present (server-managed > MDM (managed plist / HKLM) > managed-settings.json) is the managed tier alone. "merge": every present source deep-merges with fixed precedence server-managed > MDM > managed-settings.json — scalars take the highest source's value (a restrictive boolean or enum — the allowManaged*Only locks, the disable* switches, the sandbox lock family — takes the strictest value any source sets) and arrays union, except fallbackModel, the restriction allowlists allowedMcpServers, allowedProviders, availableModels, strictKnownMarketplaces and allowedChannelPlugins, and sandbox.credentials.awsPairs and sandbox.ripgrep (the highest source that sets one owns it whole), modelOverrides (the whole map of the highest source that sets it, dropped when that source sits below the one that sets availableModels), managedMcpServers (server names union; a name set by two sources takes the higher source's whole entry), and the keys taken from the highest source only: the auth pins forceLoginOrgUUID, forceLoginMethod, forceLoginGatewayUrl, gatewayInternalNetworks and inferenceIdpOidc, allowNestedModelAccessUnderForceLogin, the credential helpers apiKeyHelper, awsAuthRefresh, awsCredentialExport, gcpAuthRefresh, otelHeadersHelper and proxyAuthHelper, modelPicker, permissions.defaultMode, parentSettingsBehavior and the policyHelper configuration (env keeps its own per-key union). In both modes, a forceLoginOrgUUID, or a forceLoginMethod of claudeai or console, that this machine's own MDM policy or managed settings file sets applies ahead of server-managed settings. Honored only from the highest-priority source present; enable it only when every lower source is admin-controlled, since lower sources then contribute entries such as permissions.allow. HKCU and --managed-settings never take part in the merge.
    */
   managedSourcesBehavior?: "first-wins" | "merge";
   /**
@@ -10552,7 +10518,7 @@ export declare interface Settings {
    */
   feedbackSurveyRate?: number;
   /**
-   * Model-drafted feedback (the SendFeedback tool). "notify" (default) shows a one-line notice when a draft is queued; "quiet" shows only the footer counter; "off" disables the tool entirely so drafts are never queued.
+   * Deprecated: Claude no longer drafts feedback. Settings that hold it still load.
    */
   feedbackDrafts?: "notify" | "quiet" | "off";
   /**
@@ -11197,7 +11163,10 @@ export declare interface SpareProcess extends AsyncDisposable {
 export declare interface SpawnedProcess {
   /** Writable stream for sending data to the process stdin */
   stdin: Writable;
-  /** Readable stream for receiving data from the process stdout */
+  /**
+   * Readable stream for receiving data from the process stdout. Every message
+   * must end with a newline; a last line without one is ignored.
+   */
   stdout: Readable;
   /** Whether the process has been killed */
   readonly killed: boolean;
