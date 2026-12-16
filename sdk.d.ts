@@ -2420,12 +2420,17 @@ export declare type Options = {
    *   `initializationResult().mcp_servers_applied` is true when Claude Code took the servers at
    *   launch, which does not mean each connected; on false the session may run without them, and a
    *   process warning is emitted. Claude Code does not pass them on to Claude Code processes it
-   *   starts, such as a background session.
+   *   starts, such as a background session. A `spawnClaudeCodeProcess` or wrapper that reads or
+   *   filters `--mcp-config` on the command line does not see these servers and cannot remove them
+   *   that way.
    * - `'argv'` - Sent in one `--mcp-config` flag: works with any Claude Code version, but puts
    *   server `env` and `headers` on the command line.
    *
    * Either way, a limit needed before the session does anything belongs in the options, not in a
    * later request (see `settingsDelivery`).
+   *
+   * With either delivery, entries other than in-process servers are copied when `query()`,
+   * `startup()` or `prewarm()` is called, so a later change to the object is not sent.
    *
    * A launch given `--sdk-url` (through `extraArgs` or `executableArgs`) always uses
    * `--mcp-config`, because that session cannot read the request at launch.
@@ -2541,6 +2546,10 @@ export declare type Options = {
    * - Also suppressed while the account is near or at its plan usage limit.
    *   `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true` keeps them on in the
    *   near-limit case; at the limit they stay off.
+   * - While turns run with no action by the user, such as those for finished
+   *   background tasks, at most the first 8, the 16th, the 32nd and so on get
+   *   one. An answer from `canUseTool` counts as an action.
+   *   `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true` lifts this limit.
    * - Suggestions piggyback on the parent's prompt cache, making them nearly free.
    */
   promptSuggestions?: boolean;
@@ -4098,7 +4107,11 @@ export declare interface Query extends AsyncGenerator<SDKMessage, void> {
    * pending requests, MCP transports, and the CLI subprocess.
    *
    * Use this when you need to abort a query that is still running.
-   * After calling close(), no further messages will be received.
+   * After calling close(), no further messages will be received. An
+   * `interrupt()` that still waits for Claude Code's first answer (see
+   * `mcpServersDelivery`) is sent before the process's input ends, once that
+   * first request is out and unless `abortController` has aborted; its promise
+   * still rejects. Prompts and other requests that wait are not sent.
    */
   close(): void;
 }
@@ -4171,6 +4184,20 @@ export declare type ResolvedSettings = {
      * named.
      */
     didNotLoad: false | Array<"profile" | "registry" | "file">;
+  };
+  /**
+   * Known top-level keys of the option of this name that are never taken.
+   */
+  managedSettingsOverride?: {
+    /**
+     * Keys that such settings cannot set. `false` values in
+     * `enabledPlugins` are taken.
+     */
+    ignored: string[];
+    /**
+     * Keys that stop Claude Code from starting.
+     */
+    refused: string[];
   };
 };
 
@@ -4260,6 +4287,15 @@ export declare type ResolveSettingsOptions = {
         hkcu: string | null;
       }
     | undefined;
+  /**
+   * Managed settings that an administrator wrote for this host's sessions.
+   * They replace this machine's own and `serverManagedSettings`, which are
+   * not read, and are reported as a managed file (origin `'file'`).
+   * `managedSettings` is combined with them as it is with a managed file
+   * whose `parentSettingsBehavior` is `'merge'`, unless they set that key.
+   * @alpha
+   */
+  managedSettingsOverride?: Record<string, unknown>;
 };
 
 /**
@@ -5150,6 +5186,7 @@ declare type SDKControlGetHooksListingResponse = {
      */
     exitHint: string;
   };
+
   /**
    * Settings files skipped by the merge — their hooks are neither listed nor running.
    */
@@ -5746,6 +5783,10 @@ declare type SDKControlListModelsRequest = {
  */
 declare type SDKControlListPermissionRulesRequest = {
   subtype: "list_permission_rules";
+  /**
+   * When true, the success reply goes out as `mcp_status`'s `liveReply` says, and so is not stored. It is cut all the same. A reply too large for that comes back as a live error. Send it only to a worker whose system/init lists the capability `permission_rules_live_reply_v1`: another stores the reply.
+   */
+  liveReply?: boolean;
 };
 
 /**
@@ -5861,7 +5902,7 @@ export declare type SDKControlMcpReadResourceResponse = {
      */
     blob?: string;
     /**
-     * The content item's own `_meta` as the server sent it (MCP Apps puts the resource's `ui.csp` and `ui.permissions` here), minus keys under the CLI-reserved `com.anthropic/` prefix and `io.modelcontextprotocol/files` download targets: from a claude.ai connector, one that holds the download service's one-time token (every such target while connector downloads or their removal are on); from a server on a cloud session's MCP route, every such target.
+     * The content item's own `_meta` as the server sent it (MCP Apps puts the resource's `ui.csp` and `ui.permissions` here; where the only item has no `ui`, it comes from the resource's resources/list entry), minus keys under the CLI-reserved `com.anthropic/` prefix and `io.modelcontextprotocol/files` download targets: from a claude.ai connector, one that holds the download service's one-time token (every such target while connector downloads or their removal are on); from a server on a cloud session's MCP route, every such target.
      */
     _meta?: Record<string, unknown>;
   }[];
@@ -8238,7 +8279,7 @@ export declare interface Settings {
      */
     blockWritesOutsideWorkingDirectories?: boolean;
     /**
-     * For the program that starts Claude Code: read only from --settings and from settings that program sends while the session runs; ignored in user, project, local and managed settings. Absolute paths, each a folder with all below it or one file, that blockReadsOutsideWorkingDirectories lets through beside the working directories. It allows nothing: an allow rule, the permission mode or the user still decides each read, as with that setting off, and a shell command that hands such a path to a program is still asked about unless a Read allow rule covers it. The paths do not become working directories, so blockWritesOutsideWorkingDirectories refuses writes to them, and they are not told to MCP servers or to the model. Each path counts as written: a link in it is not followed and a pattern is not expanded, so list every spelling that a read may arrive by. Ignored: an entry that starts with ~, has a ".." segment or has white space at either end (as written or once normalized), a relative or network path, and the root of a filesystem. Does not change what sandboxed commands may read (sandbox.filesystem.allowRead does).
+     * For the program that starts Claude Code: read only from --settings and from settings that program sends while the session runs; ignored in user, project, local and managed settings. Absolute paths, each a folder with all below it or one file, that blockReadsOutsideWorkingDirectories lets through beside the working directories. It allows nothing: an allow rule, the permission mode or the user still decides each read, as with that setting off, and a shell command that hands such a path to a program is still asked about (in auto mode, the classifier may decide instead) unless a Read allow rule covers it. The paths do not become working directories, so blockWritesOutsideWorkingDirectories refuses writes to them, and they are not told to MCP servers or to the model. Each path counts as written: a link in it is not followed and a pattern is not expanded, so list every spelling that a read may arrive by. Ignored: an entry that starts with ~, has a ".." segment or has white space at either end (as written or once normalized), a relative or network path, and the root of a filesystem. Does not change what sandboxed commands may read (sandbox.filesystem.allowRead does).
      */
     blockReadsExemptPaths?: string[];
     /**
@@ -10981,7 +11022,7 @@ export declare interface Settings {
    */
   daemonColdStart?: "transient" | "ask";
   /**
-   * Inbound cross-session peer messages (SendMessage from your other sessions): 'accept' delivers them, 'hold' parks them for your review without letting Claude act, 'refuse' opts this session out. An explicit value always wins. Unset (mode parity): a message auto-delivers only when the sending session's permission-mode class matches yours (bypass↔bypass or prompting↔prompting); a mismatched sender's message is held for your approval; a sender that asserts no class is held only while this session bypasses permission prompts.
+   * Inbound cross-session peer messages (SendMessage from your other sessions): 'accept' delivers them, 'hold' parks them for your review without letting Claude act, 'refuse' opts this session out. An explicit value always wins. Unset (mode parity): a message auto-delivers only when the sending session's permission-mode class matches yours (bypass↔bypass or prompting↔prompting); a mismatched sender's message is held for your approval; a sender that asserts no class is held only while this session bypasses permission prompts. Unset in an Agent SDK session that has CLAUDE_CONFIG_DIR set and loads no user settings: messages from sessions of another config directory are refused.
    */
   crossSessionInbound?: "accept" | "hold" | "refuse";
 
@@ -11014,7 +11055,7 @@ export declare interface Settings {
      */
     allow?: string[];
     /**
-     * Rules for the auto mode classifier SOFT BLOCK section — destructive/irreversible actions that user intent can clear. Include the literal string "$defaults" to inherit the built-in rules at that position.
+     * Rules for the auto mode classifier SOFT BLOCK section — destructive/irreversible actions that user intent can clear. Include the literal string "$defaults" to inherit the built-in rules at that position. With permissions.blockReadsOutsideWorkingDirectories on, the classifier may decide the shell commands that setting asks about, and Claude Code then adds a rule about them here.
      */
     soft_deny?: string[];
     /**
@@ -11257,8 +11298,8 @@ export declare interface SpawnOptions {
    * Abort signal for cancellation.
    *
    * This is a **forwarded** signal owned by `ProcessTransport`, not the
-   * caller's `Options.abortController.signal` directly. It aborts only
-   * after the SDK's graceful-close path has run: stdin EOF →
+   * caller's `Options.abortController.signal` directly. After you abort, it
+   * aborts only once the SDK's graceful-close path has run: stdin EOF →
    * `GRACEFUL_EXIT_TIMEOUT_MS` (~2 s) grace window. Anything you hang on
    * it (Node `spawn({signal})` → `child.kill()`, VM/container teardown,
    * fetch cancellation) fires **after** the child has had a chance to
@@ -11270,6 +11311,13 @@ export declare interface SpawnOptions {
    * listeners fire synchronously in registration order, so it would race
    * ahead of the SDK's stdin-EOF + grace path and the CLI's
    * `gracefulShutdown` would never run.
+   *
+   * Two cases skip the grace window: the SDK refused the session at its first
+   * `initialize` (a Claude Code too old for an option you passed, say), or the
+   * query was closed or aborted before anything was written to the process. If
+   * the process is running then, the signal aborts at once on macOS and Linux
+   * and 5 s later on Windows, with the SDK's Error as `signal.reason` unless
+   * you aborted. Any other close without an abort does not abort it.
    *
    * If you need the caller's *immediate* signal (no grace), it's the
    * `AbortController` you passed to `Options.abortController` — capture
@@ -11577,6 +11625,8 @@ export declare interface Transport {
    * This also closes stdin if still open (eliminating need for endInput)
    */
   close(): void;
+  /** close() with no graceful-exit wait, for a session the SDK refuses with `reason`. */
+  closeNow?(reason: Error): void;
   /**
    * Check if transport is ready for communication
    */
