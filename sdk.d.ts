@@ -2052,6 +2052,10 @@ export declare type Options = {
    * name resolves that target literally rather than following a chain, so
    * cycles like `{A: 'B', B: 'A'}` cannot loop.
    *
+   * In auto mode, a tool that stands in for `Bash` is checked as `Bash` is, even
+   * if `allowedTools` names it. In any mode, `PermissionRequest` hooks then
+   * can't change the permission mode.
+   *
    * `toolAliases` is complementary to `disallowedTools`, not a replacement
    * for it: the alias only affects name-based lookup of model-emitted
    * `tool_use` blocks, whereas `disallowedTools` also blocks harness-internal
@@ -2796,6 +2800,11 @@ export declare type Options = {
    * When omitted, all sources are loaded (matches CLI defaults).
    * Pass `[]` to disable filesystem settings (SDK isolation mode).
    * Must include `'project'` to load CLAUDE.md files.
+   *
+   * Warning: `'project'` and `'local'` load by default, and let files in or
+   * above `cwd` run commands, such as hooks, without asking. In a folder you
+   * don't trust, pass `[]` so that neither loads. This isn't a sandbox: Claude
+   * can still run tools there.
    */
   settingSources?: SettingSource[];
   /**
@@ -4491,6 +4500,13 @@ export declare type SDKAPIRetryMessage = {
     retry_wait_ms: number;
   };
 
+  /**
+   * Present only while the retry waits for the account's usage limit to reset. rate_limit_type is which limit, with the values of SDKRateLimitInfo's rateLimitType (new values may appear). It's absent when the API didn't name one. resets_at is when the limit resets, in unix seconds. One wait lasts at most six hours, so a retry can come before resets_at and be refused again.
+   */
+  usage_limit?: {
+    rate_limit_type?: string;
+    resets_at: number;
+  };
   uuid: UUID;
   session_id: string;
 };
@@ -7088,6 +7104,7 @@ export declare type SDKResultSuccess = {
   user_message_uuids?: string[];
   resume_reason?: string;
   local_command?: string;
+
   request_sent_wall_ms?: number;
 
   first_content_frame_ms?: number;
@@ -7387,7 +7404,7 @@ export declare type SDKSystemMessage = {
    */
   view_mode?: "focus" | "default";
   /**
-   * Protocol capabilities this CLI supports, so SDK consumers can feature-detect instead of version-sniffing. Open set — ignore unknown values; check each capability for exactly the behavior you use. 'interrupt_receipt_v1' = the interrupt control_response success payload carries still_queued (uuids of async user messages that survive the interrupt). 'interrupt_cancel_queued_v1' = the interrupt control_request honors cancel_queued:true (queued and pending-dispatch commands are cancelled alongside the abort, listed on the response's cancelled field; still_queued is then empty — including any uuid that was mid-fold at the interrupt instant, since this request also aborts and the fold never delivers it — except that a client driving a hosted session lists there what it can no longer recall: a send already in flight to that session, or the first prompt the session was created with). 'queued_notifications' = the CLI accepts inbound queued_notification stream messages and drains them via ReadNotifications (the cloud session backend reads this from the persisted init event to decide whether it may send them). 'ask_user_question_unanswered_v1' = an AskUserQuestion answer may set annotations[question].unanswered ('skipped' | 'replied_in_chat' | 'dismissed'), which the tool result echoes; send it only to a session that advertises this, since an older CLI on a strict host refuses the whole answer. A strict host also refuses an answer with a value outside these three; a new value will come with a new capability. 'reload_plugins_refuse_if_busy_v1' = the reload_plugins control request honors refuse_if_busy; a CLI that does not advertise this may ignore the field and serve the request in a turn too. 'rewind_replaces_restart_v1' = the rewind_conversation control request honors replaces_restart; a CLI that does not advertise this ignores the key and only cuts. Absent on older CLIs.
+   * Protocol capabilities this CLI supports, so SDK consumers can feature-detect instead of version-sniffing. Open set — ignore unknown values; check each capability for exactly the behavior you use. 'interrupt_receipt_v1' = the interrupt control_response success payload carries still_queued (uuids of async user messages that survive the interrupt). 'interrupt_cancel_queued_v1' = the interrupt control_request honors cancel_queued:true (queued and pending-dispatch commands are cancelled alongside the abort, listed on the response's cancelled field; still_queued is then empty — including any uuid that was mid-fold at the interrupt instant, since this request also aborts and the fold never delivers it — except that a client driving a hosted session lists there what it can no longer recall: a send already in flight to that session, or the first prompt the session was created with). 'queued_notifications' = the CLI accepts inbound queued_notification stream messages and drains them via ReadNotifications (the cloud session backend reads this from the persisted init event to decide whether it may send them). 'ask_user_question_unanswered_v1' = an AskUserQuestion answer may set annotations[question].unanswered ('skipped' | 'replied_in_chat' | 'dismissed'), which the tool result echoes; send it only to a session that advertises this, since an older CLI on a strict host refuses the whole answer. A strict host also refuses an answer with a value outside these three; a new value will come with a new capability. 'reload_plugins_refuse_if_busy_v1' = the reload_plugins control request honors refuse_if_busy; a CLI that does not advertise this may ignore the field and serve the request in a turn too. 'rewind_replaces_restart_v1' = the rewind_conversation control request honors replaces_restart; a CLI that does not advertise this ignores the key and only cuts. 'rewind_replaces_restart_v2' = such a request also ends the background commands that the removed messages started. Absent on older CLIs.
    */
   capabilities?: string[];
 
@@ -8225,7 +8242,7 @@ export declare interface Settings {
      */
     blockReadsExemptPaths?: string[];
     /**
-     * For the program that starts Claude Code: read only from --settings and from settings that program sends while the session runs; ignored in user, project, local and managed settings. Absolute paths of working directories, each spelled exactly as it is passed, letter case included (the session folder, --add-dir, permissions.additionalDirectories). To decide what lies inside a listed working directory, Claude Code takes it as written and follows no link at it, so a link that later stands in its place gives the file tools no access to where the link leads. List real paths: the files of a listed path that runs through a link count as outside the working directories, because where they really are lies outside it. List a mapped network drive by its drive-letter path: Claude Code still derives the UNC form of that path by itself and adds it, as for any mapped drive. A file path that is itself spelled as a UNC path is judged as written, so a link on the share is not seen by that spelling. It adds no working directory and allows nothing. Once listed, a path stays so until the process ends, also if later settings leave it out. Ignored: an entry that is not already normalized (a relative path, one that starts with ~, a ".." segment, a separator at its end unless it is a filesystem root, forward slashes on Windows, white space at either end). Does not change what sandboxed commands may write.
+     * For the program that starts Claude Code: read only from --settings and from settings that program sends while the session runs; ignored in user, project, local and managed settings. Absolute paths of working directories, each spelled exactly as it is passed, letter case included (the session folder, --add-dir, permissions.additionalDirectories). To decide what lies inside a listed working directory, Claude Code takes it as written and follows no link at it, so a link that later stands in its place gives the file tools no access to where the link leads. List real paths: the files of a listed path that runs through a link count as outside the working directories, because where they really are lies outside it. List a mapped network drive by its drive-letter path: Claude Code still derives the UNC form of that path by itself and adds it, as for any mapped drive. A file path that is itself spelled as a UNC path is judged as written, so a link on the share is not seen by that spelling. It adds no working directory and allows nothing. Once listed, a path stays so until the process ends, also if later settings leave it out. White space at either end of an entry is dropped, as it is from the path of the working directory, and a separator or "." that this leaves at its end goes too, so the path without them is what is held. Ignored: an entry that is not otherwise normalized (a relative path, one that starts with ~, a ".." segment, a separator at its end with no white space after it, unless it is a filesystem root, forward slashes on Windows). Does not change what sandboxed commands may write.
      */
     workingDirectoriesAsGiven?: string[];
     /**
@@ -10584,6 +10601,7 @@ export declare interface Settings {
     color?: string;
     [k: string]: unknown;
   };
+
   /**
    * Whether /rename updates the terminal tab title (defaults to true). Set to false to keep auto-generated topic titles.
    */
@@ -11737,6 +11755,17 @@ export declare type UserPromptSubmitHookInput = BaseHookInput & {
     | "schedule_wakeup"
     | "poll_event";
   session_title?: string;
+  /**
+   * The images and documents sent with the prompt. Absent when there are none. Files that the prompt names by path are not listed.
+   */
+  attachments?: {
+    type: "image" | "document";
+    media_type?: string;
+    /**
+     * A saved copy of the image. Absent for documents, and for an image that Claude Code could not save.
+     */
+    file_path?: string;
+  }[];
 };
 
 export declare type UserPromptSubmitHookSpecificOutput = {
