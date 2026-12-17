@@ -1116,6 +1116,10 @@ export interface ReportFindingsInput {
      */
     severity?: "important" | "pre_existing" | "nit";
     /**
+     * Set ONLY when the review instructions ask for it
+     */
+    branch?: string;
+    /**
      * Set when a verify pass ran; absent on inline-only reviews
      */
     verdict?: "CONFIRMED" | "PLAUSIBLE";
@@ -2909,7 +2913,7 @@ export interface ScheduleWakeupInput {
    */
   reason?: string;
   /**
-   * The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (the dynamic-pacing variant, not the CronCreate-mode `<<autonomous-loop>>`). Required unless `stop` is true.
+   * The /loop input to fire on wake-up, exactly as /loop's instructions or the latest loop reminder gives it. Required unless `stop` is true.
    */
   prompt?: string;
   /**
@@ -3566,6 +3570,10 @@ export interface ExitPlanModeOutput {
   plan: string | null;
   isAgent: boolean;
   /**
+   * True for a subagent: its caller sees only its final report, so the report has to hold the plan
+   */
+  reportsToCaller?: boolean;
+  /**
    * The file path where the plan was saved
    */
   filePath?: string;
@@ -3885,6 +3893,10 @@ export interface ReportFindingsOutput {
      * Set when the review instructions ask for it. important: a bug the change adds or makes worse; pre_existing: a bug that was there before the change; nit: a minor issue
      */
     severity?: "important" | "pre_existing" | "nit";
+    /**
+     * Set ONLY when the review instructions ask for it
+     */
+    branch?: string;
     /**
      * Set when a verify pass ran; absent on inline-only reviews
      */
@@ -4259,7 +4271,7 @@ export interface ReadNotificationsOutput {
      */
     queued_at: string;
     /**
-     * Verbatim notification body.
+     * The notification body.
      */
     content: string;
     /**
@@ -4297,6 +4309,10 @@ export interface ScheduleWakeupOutput {
    * How many pending dynamic-loop wakeups stop:true cancelled. 0 means nothing was pending — a recurring /loop cron is not cancelled by stop:true.
    */
   cancelledWakeups?: number;
+  /**
+   * True when the turn ends after this call, if it was the model's only tool call
+   */
+  endsTurnWhenAlone?: boolean;
 }
 export interface MonitorOutput {
   /**
