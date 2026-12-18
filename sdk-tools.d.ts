@@ -3412,6 +3412,10 @@ export interface ArtifactInput {
    */
   after?: string;
   /**
+   * upload_asset only: set to "person" when the file, or every file in `file_paths`, is one the person attached or shared, even if you cut, converted or re-encoded it. Leave it out otherwise.
+   */
+  origin?: "person";
+  /**
    * Runtime capabilities this page declares, as {name: config}. The control plane is the authority on valid names and config shapes. An empty object clears any previously stored declaration; omit the field on a redeploy to carry the stored declaration forward unchanged. Before declaring any capability, load the `artifact-capabilities` skill for the current contract and per-capability guidance.
    */
   capabilities?: {
@@ -4234,6 +4238,10 @@ export interface TaskUpdateOutput {
     from: string;
     to: string;
   };
+  /**
+   * With agent teams on, the IDs of unfinished tasks that block the task this call assigned or started
+   */
+  openBlockers?: string[];
 }
 export interface TaskListOutput {
   tasks: {
