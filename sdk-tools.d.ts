@@ -3724,9 +3724,13 @@ export interface GlobOutput {
    */
   countIsComplete?: boolean;
   /**
-   * True when the time limit stopped the search after these paths were read, so more matches may exist. Absent otherwise.
+   * True when the time limit or an interruption stopped the search after these paths were read, so more matches may exist. Absent otherwise.
    */
   timedOut?: boolean;
+  /**
+   * True, along with timedOut, when a new message stopped the search. Absent otherwise.
+   */
+  stoppedByMessage?: boolean;
 }
 export interface GrepOutput {
   mode?: "content" | "files_with_matches" | "count";
@@ -3740,6 +3744,10 @@ export interface GrepOutput {
   appliedLimit?: number;
   appliedOffset?: number;
   timedOut?: boolean;
+  /**
+   * True, along with timedOut, when a new message stopped the search. Absent otherwise.
+   */
+  stoppedByMessage?: boolean;
 }
 export interface TaskStopOutput {
   /**
@@ -4321,6 +4329,10 @@ export interface ScheduleWakeupOutput {
    * True when the turn ends after this call, if it was the model's only tool call
    */
   endsTurnWhenAlone?: boolean;
+  /**
+   * True when the wakeup that this call set or cancelled belongs to no loop, judged by its prompt
+   */
+  outsideLoop?: boolean;
 }
 export interface MonitorOutput {
   /**
