@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // (c) Anthropic PBC. All rights reserved. Use is subject to the Legal Agreements outlined here: https://code.claude.com/docs/en/legal-and-compliance.
 
-// Version: 0.3.356
+// Version: 0.3.357
 
 // Want to see the unminified source? We're hiring!
 // https://job-boards.greenhouse.io/anthropic/jobs/4816199008
@@ -63461,7 +63461,7 @@ function Ioe(e, t, n) {
     level: e,
     event: t,
     data: n,
-    cc_version: typeof { VERSION: "0.3.356" } < "u" ? "0.3.356" : "unknown",
+    cc_version: typeof { VERSION: "0.3.357" } < "u" ? "0.3.357" : "unknown",
   };
   return (
     ee(r) +
@@ -74158,7 +74158,7 @@ class c_ {
                 params: {
                   protocolVersion: Rce,
                   capabilities: Ece,
-                  clientInfo: { ...bce, version: "0.3.356" },
+                  clientInfo: { ...bce, version: "0.3.357" },
                 },
               },
             },
@@ -76743,7 +76743,7 @@ function hH(e, t) {
   else if (a.type === "custom") ((g = a.prompt), (h = a.snapshot));
   else if (a.type === "preset")
     ((_ = a.append), (S = a.excludeDynamicSections), (h = a.snapshot));
-  process.env.CLAUDE_AGENT_SDK_VERSION = "0.3.356";
+  process.env.CLAUDE_AGENT_SDK_VERSION = "0.3.357";
   let {
       abortController: y = i_(),
       additionalDirectories: b = [],
@@ -76872,7 +76872,7 @@ function hH(e, t) {
       U?.CLAUDE_CODE_ENTRYPOINT === "claude-desktop" ||
       U?.CLAUDE_CODE_ENTRYPOINT === "claude-desktop-3p";
   if (!Wt.CLAUDE_CODE_ENTRYPOINT) Wt.CLAUDE_CODE_ENTRYPOINT = "sdk-ts";
-  if (!Wt.CLAUDE_AGENT_SDK_VERSION) Wt.CLAUDE_AGENT_SDK_VERSION = "0.3.356";
+  if (!Wt.CLAUDE_AGENT_SDK_VERSION) Wt.CLAUDE_AGENT_SDK_VERSION = "0.3.357";
   if (ne) Wt.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING = "true";
   if (
     !Object.keys(Wt).some(
